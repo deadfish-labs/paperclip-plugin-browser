@@ -75,8 +75,10 @@ Paste works with your normal paste shortcut: the text comes from your own clipbo
 
 Installing the plugin gives the browser to no agent. To give it to some:
 
-1. Open **Connectors** (Plugins in the left menu) and find **Browser**.
-2. Press **Connect**, leave all five actions on, and pick the agents.
+1. Open **Connect apps** in the left menu and find **Browser**.
+2. Connect it, leave all five actions on, and pick the agents.
+
+The same through Paperclip's API: `POST /api/companies/<company>/tools/apps/connect` with the Browser entry of `GET /api/companies/<company>/tools/gallery`, then `POST /api/companies/<company>/tools/apps/<connection>/finish` with the five actions and `"access": {"agentIds": [...]}`.
 
 Every agent you pick can use **every login the browser holds**. Pick as few as you can.
 
