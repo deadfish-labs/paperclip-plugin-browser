@@ -141,7 +141,7 @@ A still page sends nothing. Inside Paperclip, on the same machine, the page show
 - **Files.** No upload and no download.
 - **Copy out of the remote browser.** Paste into it works; copy from it does not.
 - **Pop-up boxes** (`alert`, `confirm`). They are dismissed without being shown.
-- **Tabs after a restart.** Logins are kept, open tabs are not.
+- **Tabs after a restart.** Logins are kept, open tabs are not. A restart of Paperclip, or of the plugin, stops the browser until somebody presses Start again.
 - **Two people at once.** Both see the same picture and share one pointer.
 - **Phones.** The page works with a mouse and a keyboard. Touch was not tested.
 
@@ -156,7 +156,7 @@ npm run measure      # frame rate, picture size, click delay, memory
 npm run check        # typecheck, tests and build, as CI runs them
 ```
 
-After a rebuild, switch the plugin off and on in Paperclip (or restart Paperclip) so the worker loads the new code, and reload the Paperclip tab. A change that asks for a new capability in `src/manifest.ts` needs the plugin to be removed and installed again: Paperclip does not accept new permissions in an upgrade without approval.
+Paperclip watches the files of a local plugin. A rebuild restarts the plugin's worker by itself, which also closes the browser (cleanly: the logins are kept). Reload the Paperclip tab to get the new page code. A change that asks for a new capability in `src/manifest.ts` needs the plugin to be removed and installed again: Paperclip does not accept new permissions in an upgrade without approval.
 
 Layout:
 

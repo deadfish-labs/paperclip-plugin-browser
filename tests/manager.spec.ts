@@ -154,8 +154,12 @@ describe.skipIf(!hasChromium)("BrowserManager with a real Chromium", () => {
     expect(manager.state().tabs).toHaveLength(2);
     expect(manager.state().activeTabId).toBe(second);
     const first = manager.state().tabs[0]!.id;
+    const before = frames().length;
     await manager.activateTab(first);
     expect(manager.state().activeTabId).toBe(first);
+    // The tab shows a still page. The viewer still gets its picture at once.
+    const shown = await until(() => frames()[before], "a picture of the tab that came to the front");
+    expect(shown.tabId).toBe(first);
     await manager.closeTab(second);
     await until(() => manager.state().tabs.length === 1, "the tab to close");
   });

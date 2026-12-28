@@ -243,7 +243,11 @@ export class BrowserManager {
     const { id, page } = this.requireTab(tabId);
     this.activeTabId = id;
     await page.bringToFront().catch(() => undefined);
-    if (this.watching) await this.startCast(page);
+    if (this.watching) {
+      await this.startCast(page);
+      // A tab that shows a still page sends no picture by itself. The viewer must not keep seeing the tab it left.
+      void this.sendStillPicture(page);
+    }
     this.emitStateSoon();
   }
 
