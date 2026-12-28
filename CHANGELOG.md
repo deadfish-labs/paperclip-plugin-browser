@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- **The real window is the only view.** The drawn view is gone: the page's own row of tabs, its address bar, its Back, Forward and Reload, and the browser without a window behind them. Use Chromium's own tabs and address bar.
+- **The plugin now needs Linux** with `Xvfb`, `xdotool` and `xclip`. The settings "Show the real browser window" and "Run without a window" are gone; saved values of them are ignored.
+- Chromium's headless shell is no longer used: `npx playwright-core install --no-shell chromium` is enough.
+- The tab list for agents no longer says which tab is in front: the browser does not tell.
+- Removed: `npm run measure`, which measured the drawn view.
+- The page shows nothing but the Start or Stop button above the window: its line of text is gone, and Paperclip's own "Back" link above the page is hidden while the Browser page is open.
+- The display no longer draws a pointer of its own. You see only your own computer's pointer, where there were two that moved at different speeds.
+
 ## 0.5.0
 
 - **With the real window, the browser is started like a person's browser.** The plugin runs Chromium itself with a debugging port on the machine's own address and attaches to it, where it used to let a test library start the browser over a pipe. Sites that refuse a sign-in in a browser a test program started, like Google, now take the sign-in right in the window.

@@ -59,7 +59,7 @@ async function until<T>(read: () => T | undefined | false | null | Promise<T | u
   throw new Error(`Timed out waiting for ${what}`);
 }
 
-describe.skipIf(!canShowWindow)("the browser's real window on a display in memory", () => {
+describe.skipIf(!canShowWindow)("the browser's window on a display in memory", () => {
   let server: Server;
   let address: string;
   let profileDir: string;
@@ -106,7 +106,7 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
     profileDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-plugin-browser-window-"));
     manager = new BrowserManager({
       profileDir,
-      config: resolveConfig({ window: true, viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox: process.env.BROWSER_TEST_NO_SANDBOX !== "1" }),
+      config: resolveConfig({ viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox: process.env.BROWSER_TEST_NO_SANDBOX !== "1" }),
       emit: (event) => events.push(event),
     });
   });
@@ -121,12 +121,11 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
     await manager.start();
     await manager.watch();
     const state = manager.state();
-    expect(state).toMatchObject({ running: true, window: true, headless: false, viewport: { width: 1000, height: 700 } });
+    expect(state).toMatchObject({ running: true, viewport: { width: 1000, height: 700 } });
     firstTab = state.tabs[0]?.id ?? "";
     await manager.navigate(address, firstTab);
     await until(async () => (await page(firstTab).title()) === "Shop", "the test page");
     const frame = await until(() => frames().at(-1), "a picture");
-    expect(frame.tabId).toBe("window");
     const picture = await sharp(Buffer.from(frame.data, "base64")).metadata();
     expect(picture).toMatchObject({ format: "jpeg", width: 1000, height: 700 });
     // The page is smaller than the window: the browser's own tabs and address bar take the rest.
@@ -204,6 +203,26 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
     expect(await windowNamed("^Pressed")).toBe(false);
   });
 
+  it("draws no pointer of its own: moving the pointer over a still part of the page changes nothing", async () => {
+    await until(() => Date.now() - (frames().at(-1)?.sentAt ?? Date.now()) > 2_000, "the window to stand still", 30_000);
+    const before = frames().length;
+    for (const x of [600, 650, 700, 750]) await manager.input([{ kind: "mouse", action: "move", x, y: 520 }]);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(frames().length).toBe(before);
+  });
+
+  it("stops sending pictures when nobody watches, and sends one to a viewer who comes back", async () => {
+    await manager.unwatch();
+    const before = frames().length;
+    await page(firstTab).evaluate(() => {
+      document.body.style.background = "rgb(30, 30, 200)";
+    });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(frames().length).toBe(before);
+    await manager.watch();
+    await until(() => frames().length > before, "a picture for the viewer who came back");
+  });
+
   it("stops the display with the browser and leaves nothing behind", async () => {
     const folder = displayFolderFor(profileDir);
     expect(existsSync(path.join(folder, "Xvfb_screen0"))).toBe(true);
@@ -261,7 +280,7 @@ describe.skipIf(!canShowWindow)("the real window's browser, started like a perso
     profileDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-plugin-browser-port-"));
     manager = new BrowserManager({
       profileDir,
-      config: resolveConfig({ window: true, viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox }),
+      config: resolveConfig({ viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox }),
       emit: () => undefined,
     });
   });

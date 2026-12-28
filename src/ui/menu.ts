@@ -45,6 +45,35 @@ export function placeMenuMount(doc: Document, mount: HTMLElement): boolean {
   return true;
 }
 
+/**
+ * The row with the "Back" link that Paperclip 2026.1221.0 puts above every plugin page: the thing right before the
+ * page, or before one of the boxes the page sits in, that holds nothing but a link to the dashboard.
+ * Null when Paperclip draws the page differently; then nothing is hidden.
+ */
+export function findHostBackRow(page: Element): HTMLElement | null {
+  for (let box: Element | null = page; box && box !== box.ownerDocument.body; box = box.parentElement) {
+    const before = box.previousElementSibling;
+    if (!(before instanceof HTMLElement)) continue;
+    const links = before.querySelectorAll<HTMLAnchorElement>("a[href]");
+    const link = links.length === 1 ? links[0] : undefined;
+    if (link && lastPathSegment(link) === "dashboard" && (before.textContent ?? "").trim() === (link.textContent ?? "").trim()) return before;
+  }
+  return null;
+}
+
+/** Hide that row while the Browser page is open. Returns what puts it back. */
+export function hideHostBackRow(page: Element): () => void {
+  const row = findHostBackRow(page);
+  if (!row) return () => undefined;
+  const display = row.style.display;
+  row.hidden = true;
+  row.style.display = "none";
+  return () => {
+    row.hidden = false;
+    row.style.display = display;
+  };
+}
+
 export function createMenuMount(doc: Document): HTMLElement {
   const mount = doc.createElement("div");
   mount.setAttribute(MENU_MOUNT_ATTRIBUTE, "");

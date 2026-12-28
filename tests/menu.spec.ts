@@ -43,7 +43,16 @@ const CLASSIC_SIDEBAR = `<aside><nav><a href="/ACME/issues">Tasks</a><a href="/A
 interface MenuInPage {
   createMenuMount(doc: Document): HTMLElement;
   placeMenuMount(doc: Document, mount: HTMLElement): boolean;
+  findHostBackRow(page: Element): HTMLElement | null;
+  hideHostBackRow(page: Element): () => void;
 }
+
+/** A plugin page as Paperclip 2026.1221.0 draws it: a row with a "Back" link, then the plugin's own page. */
+const PLUGIN_PAGE = `
+  <div class="space-y-4">
+    <div class="flex items-center gap-2" id="back-row"><a href="/ACME/dashboard"><svg></svg> Back </a></div>
+    <div id="slot"><div><div id="page">The plugin's page</div></div></div>
+  </div>`;
 
 /** Place the holder in the page and say where it ended up. */
 async function place(page: Page): Promise<{ placed: boolean; after: string | null; before: string | null; holders: number }> {
@@ -152,5 +161,48 @@ describe("is an entry in a sidebar right now", () => {
     stop();
     announceMenuEntry()();
     expect(told).toBe(4);
+  });
+});
+
+describe.skipIf(!hasChromium)("Paperclip's Back link above the Browser page", () => {
+  let browser: Browser;
+  let page: Page;
+  let script = "";
+  const open = async (html: string) => {
+    page = await browser.newPage();
+    await page.setContent(`<!doctype html><html><head><style>.flex { display: flex; }</style></head><body>${html}</body></html>`);
+    await page.addScriptTag({ content: script });
+  };
+  const shown = () => page.evaluate(() => getComputedStyle(document.getElementById("back-row") as HTMLElement).display !== "none");
+
+  beforeAll(async () => {
+    const bundle = await build({ entryPoints: ["src/ui/menu.ts"], bundle: true, format: "iife", globalName: "BrowserMenu", write: false, logLevel: "silent" });
+    script = bundle.outputFiles[0]?.text ?? "";
+    browser = await chromium.launch();
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  it("is hidden while the page is open, and comes back afterwards", async () => {
+    await open(PLUGIN_PAGE);
+    expect(await shown()).toBe(true);
+    await page.evaluate(() => {
+      const menu = (window as unknown as { BrowserMenu: MenuInPage }).BrowserMenu;
+      (window as unknown as { putBack: () => void }).putBack = menu.hideHostBackRow(document.getElementById("page") as HTMLElement);
+    });
+    expect(await shown()).toBe(false);
+    await page.evaluate(() => (window as unknown as { putBack: () => void }).putBack());
+    expect(await shown()).toBe(true);
+  });
+
+  it("leaves alone a row that holds more than the link, and a page without such a row", async () => {
+    await open(PLUGIN_PAGE.replace(" Back </a>", " Back </a><button>Something else</button>"));
+    const found = () =>
+      page.evaluate(() => (window as unknown as { BrowserMenu: MenuInPage }).BrowserMenu.findHostBackRow(document.getElementById("page") as HTMLElement)?.id ?? null);
+    expect(await found()).toBe(null);
+    await open(`<div><div id="page">Alone</div></div>`);
+    expect(await found()).toBe(null);
   });
 });

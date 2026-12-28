@@ -6,12 +6,6 @@ import path from "node:path";
 export interface BrowserConfig {
   /** Folder that holds one browser profile per company. Logins live here. */
   profileDir: string;
-  headless: boolean;
-  /**
-   * Show the browser's real window: Chromium runs with a window on a display that exists only in memory,
-   * and the page shows that whole display. Linux only. When on, `headless` does not count.
-   */
-  window: boolean;
   viewportWidth: number;
   viewportHeight: number;
   jpegQuality: number;
@@ -37,8 +31,6 @@ export function defaultProfileDir(home: string = os.homedir()): string {
 export function defaultConfig(home: string = os.homedir()): BrowserConfig {
   return {
     profileDir: defaultProfileDir(home),
-    headless: true,
-    window: false,
     viewportWidth: 1280,
     viewportHeight: 800,
     jpegQuality: 60,
@@ -66,8 +58,6 @@ export function resolveConfig(raw: Record<string, unknown> | null | undefined, h
   const profileDir = text(input.profileDir);
   return {
     profileDir: profileDir && path.isAbsolute(profileDir) ? path.normalize(profileDir) : base.profileDir,
-    headless: typeof input.headless === "boolean" ? input.headless : base.headless,
-    window: typeof input.window === "boolean" ? input.window : base.window,
     viewportWidth: clampInt(input.viewportWidth, base.viewportWidth, LIMITS.viewportWidth),
     viewportHeight: clampInt(input.viewportHeight, base.viewportHeight, LIMITS.viewportHeight),
     jpegQuality: clampInt(input.jpegQuality, base.jpegQuality, LIMITS.jpegQuality),

@@ -279,7 +279,7 @@ function showTabs(tabs: TabInfo[], memory: ToolMemory, caller: Caller): string {
   const own = tabOfRun(memory, caller);
   const lines = tabs.map((tab) => {
     const mine = memory.own.get(tab.id)?.agentId === caller.agentId;
-    const marks = [tab.id === own ? "yours" : mine ? "of another run of yours" : "", tab.active ? "in front for people" : ""].filter(Boolean).join(", ");
+    const marks = tab.id === own ? "yours" : mine ? "of another run of yours" : "";
     return `${tab.id} · ${tab.title || "no title"} · ${mine ? tab.url : withoutSecrets(tab.url)}${marks ? ` (${marks})` : ""}`;
   });
   if (!own || !tabs.some((tab) => tab.id === own)) lines.push("You have no tab yet. `open` gives you one.");

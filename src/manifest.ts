@@ -26,32 +26,18 @@ const manifest: PaperclipPluginManifestV1 = {
           "Full path of the folder that holds the browser profiles, one per company. Logins are saved here. Empty = .paperclip-plugin-browser/profiles in the home folder of the user that runs Paperclip.",
         default: "",
       },
-      headless: {
-        type: "boolean",
-        title: "Run without a window",
-        description:
-          "On: the browser has no window on the machine and needs no display. Off: a normal window, which on a Linux server needs a virtual display (Xvfb). Some sign-in pages accept a normal window more readily.",
-        default: true,
-      },
-      window: {
-        type: "boolean",
-        title: "Show the real browser window",
-        description:
-          "On: Chromium runs with a real window on a display that exists only in memory, and the Browser page shows that whole display, with Chromium's own tabs and address bar. Needs Linux and the programs Xvfb, xdotool and xclip. Off: the page shows one tab and draws its own tab row.",
-        default: false,
-      },
       viewportWidth: {
         type: "number",
-        title: "Page width",
-        description: "Width of the page in pixels. With the real window: the width of the window.",
+        title: "Window width",
+        description: "Width of the browser's window in pixels.",
         default: 1280,
         minimum: 320,
         maximum: 3840,
       },
       viewportHeight: {
         type: "number",
-        title: "Page height",
-        description: "Height of the page in pixels. With the real window: the height of the window.",
+        title: "Window height",
+        description: "Height of the browser's window in pixels.",
         default: 800,
         minimum: 240,
         maximum: 2160,

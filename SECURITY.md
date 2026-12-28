@@ -14,8 +14,7 @@ Please do not open a public issue for a weakness. Use the repository's private "
 
 ## What it does on purpose
 
-- Without the real window it controls Chromium over a pipe, never over a TCP debugging port.
-- With the real window it starts Chromium with a debugging port on 127.0.0.1 and attaches to it. The port has no password, so every program on the same machine can use the browser and its logins. Nothing outside the machine can reach the port.
+- It starts Chromium with a debugging port on 127.0.0.1 and attaches to it. The port has no password, so every program on the same machine can use the browser and its logins. Nothing outside the machine can reach the port.
 - It opens only `http` and `https` addresses from the address bar.
 - It keeps one profile folder per company.
 

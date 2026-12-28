@@ -3,7 +3,7 @@ import { LiveHub } from "../src/hub.js";
 import type { BrowserState, FrameEvent } from "../src/protocol.js";
 
 function frame(data: string): FrameEvent {
-  return { type: "frame", seq: 0, tabId: "t1", width: 800, height: 600, data, sentAt: 0 };
+  return { type: "frame", seq: 0, width: 800, height: 600, data, sentAt: 0 };
 }
 
 function state(overrides: Partial<BrowserState> = {}): BrowserState {
@@ -11,10 +11,7 @@ function state(overrides: Partial<BrowserState> = {}): BrowserState {
     running: true,
     starting: false,
     tabs: [],
-    activeTabId: null,
     viewport: { width: 800, height: 600 },
-    headless: true,
-    window: false,
     platform: "linux",
     error: null,
     stats: { framesSent: 0, bytesSent: 0, startedAt: null },
@@ -66,8 +63,8 @@ describe("LiveHub", () => {
     expect(first.state?.running).toBe(true);
     hub.publish({ type: "state", state: state({ stats: { framesSent: 50, bytesSent: 9, startedAt: null } }) });
     expect((await hub.poll(0, first.stateVersion, 0)).state).toBeNull();
-    hub.publish({ type: "state", state: state({ activeTabId: "t2" }) });
-    expect((await hub.poll(0, first.stateVersion, 0)).state?.activeTabId).toBe("t2");
+    hub.publish({ type: "state", state: state({ error: "It broke." }) });
+    expect((await hub.poll(0, first.stateVersion, 0)).state?.error).toBe("It broke.");
   });
 
   it("drops the picture when the browser stops", async () => {

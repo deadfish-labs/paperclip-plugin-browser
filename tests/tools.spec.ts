@@ -7,6 +7,7 @@ import path from "node:path";
 import { pluginManifestV1Schema } from "@paperclipai/shared";
 import { chromium } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { missingPrograms, type VirtualDisplay } from "../src/browser/display.js";
 import { BrowserManager } from "../src/browser/manager.js";
 import { resolveConfig } from "../src/config.js";
 import manifest from "../src/manifest.js";
@@ -19,6 +20,8 @@ const hasChromium = (() => {
     return false;
   }
 })();
+/** The browser runs with its window on a display in memory. That needs Linux and the programs Xvfb, xdotool and xclip. */
+const canShowWindow = process.platform === "linux" && hasChromium && missingPrograms().length === 0;
 
 const PAGE = `<!doctype html>
 <html>
@@ -56,7 +59,7 @@ function refOf(reading: string, part: string): string {
   return ref;
 }
 
-describe.skipIf(!hasChromium)("the agents' tools with a real Chromium", () => {
+describe.skipIf(!canShowWindow)("the agents' tools with a real Chromium", () => {
   let server: Server;
   let address: string;
   let profileDir: string;
@@ -66,7 +69,11 @@ describe.skipIf(!hasChromium)("the agents' tools with a real Chromium", () => {
   const caller = (who: string) => ({ agentId: who.split("/")[0] ?? who, runId: who });
   const tabOf = (who: string) => tabOfRun(memory, caller(who));
   const tool = (name: string, params: Record<string, unknown>, who = "agent-a") => runTool(name, params, caller(who), manager, memory);
-  const frontTab = () => manager.state().tabs.find((tab) => tab.active)?.id;
+  /** A browser window is named after the tab that is in front. */
+  const inFront = async (title: string): Promise<boolean> => {
+    const display = (manager as unknown as { display: VirtualDisplay | null }).display;
+    return display ? (await display.run("xdotool", ["search", "--name", `^${title}`])).trim() !== "" : false;
+  };
 
   beforeAll(async () => {
     server = createServer((request, response) => {
@@ -79,7 +86,7 @@ describe.skipIf(!hasChromium)("the agents' tools with a real Chromium", () => {
     profileDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-plugin-browser-tools-"));
     manager = new BrowserManager({
       profileDir,
-      config: resolveConfig({ headless: true, viewportWidth: 800, viewportHeight: 600, sandbox: process.env.BROWSER_TEST_NO_SANDBOX !== "1" }),
+      config: resolveConfig({ viewportWidth: 800, viewportHeight: 600, sandbox: process.env.BROWSER_TEST_NO_SANDBOX !== "1" }),
       emit: () => undefined,
     });
     memory = newToolMemory();
@@ -93,12 +100,13 @@ describe.skipIf(!hasChromium)("the agents' tools with a real Chromium", () => {
   });
 
   it("opens a page in the agent's own tab, behind the tab people look at, and reads it", async () => {
-    const front = frontTab();
+    const before = manager.state().tabs.map((tab) => tab.id);
     const reading = await tool("open", { url: address });
     const own = tabOf("agent-a");
     expect(own).toBeDefined();
-    expect(own).not.toBe(front);
-    expect(frontTab()).toBe(front);
+    expect(before).not.toContain(own);
+    // The window still shows the tab it showed before.
+    expect(await inFront("Shop")).toBe(false);
     expect(reading.split("\n")[0]).toBe(`Tab ${own} · Shop`);
     expect(reading).toContain(address);
     expect(reading).toMatch(/button "Buy" \[ref=(?:f\d+)?e\d+\]/);
@@ -171,31 +179,9 @@ describe.skipIf(!hasChromium)("the agents' tools with a real Chromium", () => {
     expect(listAgain).toMatch(new RegExp(`^${b} · Other · ${address}other$`, "m"));
     expect(listAgain).not.toContain("secret");
     expect(await tool("tabs", {}, "agent-b")).toContain("other?code=secret#part (yours)");
-    expect(listForA).toMatch(/\(in front for people\)$/m);
     // An agent may work in another tab when it names it, for example one a person prepared.
     expect((await tool("read", { tabId: b }, "agent-a")).split("\n")[0]).toBe(`Tab ${b} · Other`);
     expect(tabOf("agent-a")).toBe(a);
-  });
-
-  it("keeps a window that an agent's page opens behind the tab people look at", async () => {
-    const front = frontTab();
-    const reading = await tool("open", { url: address }, "agent-a");
-    const before = manager.state().tabs.length;
-    await tool("act", { do: "click", ref: refOf(reading, 'link "In a new window"') }, "agent-a");
-    expect(manager.state().tabs.length).toBe(before + 1);
-    expect(frontTab()).toBe(front);
-  });
-
-  it("brings that window to the front when a person works in the agent's tab", async () => {
-    const reading = await tool("open", { url: address }, "agent-a");
-    const own = tabOf("agent-a") ?? "";
-    // A person clicks the agent's tab on the Browser page, to do a sign-in there.
-    await manager.activateTab(own);
-    const before = manager.state().tabs.map((tab) => tab.id);
-    await tool("act", { do: "click", ref: refOf(reading, 'link "In a new window"') }, "agent-a");
-    const opened = manager.state().tabs.find((tab) => !before.includes(tab.id));
-    expect(opened).toBeDefined();
-    expect(frontTab()).toBe(opened?.id);
   });
 
   it("opens one more tab on request and closes the agent's tab", async () => {

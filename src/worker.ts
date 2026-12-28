@@ -4,7 +4,7 @@ import { BrowserManager, plainError } from "./browser/manager.js";
 import { configProblems, profileDirFor, resolveConfig, type BrowserConfig } from "./config.js";
 import { ACTION_KEYS, DATA_KEYS, POLL_WAIT_MS, WATCH_TIMEOUT_MS } from "./constants.js";
 import { LiveHub } from "./hub.js";
-import type { BrowserState, HistoryAction, InputEvent } from "./protocol.js";
+import type { BrowserState, InputEvent } from "./protocol.js";
 import { APP_SLUG, TOOLS, newToolMemory, runTool, type ToolMemory } from "./tools.js";
 
 interface Entry {
@@ -30,17 +30,6 @@ function companyOf(params: Record<string, unknown>): string {
   const companyId = params.companyId;
   if (typeof companyId !== "string" || companyId.trim() === "") throw new Error("companyId is required.");
   return companyId;
-}
-
-function stringOf(params: Record<string, unknown>, key: string): string {
-  const value = params[key];
-  if (typeof value !== "string") throw new Error(`${key} is required.`);
-  return value;
-}
-
-function optionalString(params: Record<string, unknown>, key: string): string | undefined {
-  const value = params[key];
-  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 async function makeManager(ctx: PluginContext, companyId: string, hub: LiveHub): Promise<{ manager: BrowserManager; config: BrowserConfig; tools: ToolMemory }> {
@@ -87,10 +76,7 @@ function stoppedState(config: BrowserConfig): BrowserState {
     running: false,
     starting: false,
     tabs: [],
-    activeTabId: null,
     viewport: { width: config.viewportWidth, height: config.viewportHeight },
-    headless: config.window ? false : config.headless,
-    window: config.window,
     platform: process.platform,
     error: null,
     stats: { framesSent: 0, bytesSent: 0, startedAt: null },
@@ -107,8 +93,6 @@ function sweepWatchers(): void {
     }
   }
 }
-
-const VALID_HISTORY: readonly HistoryAction[] = ["back", "forward", "reload"];
 
 function wholeNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
@@ -176,38 +160,6 @@ const plugin = definePlugin({
       return result;
     });
 
-    ctx.actions.register(ACTION_KEYS.openTab, async (params) => {
-      const entry = await entryFor(ctx, companyOf(params));
-      const tabId = await entry.manager.openTab(optionalString(params, "url"));
-      return { tabId };
-    });
-
-    ctx.actions.register(ACTION_KEYS.closeTab, async (params) => {
-      const entry = await entryFor(ctx, companyOf(params));
-      await entry.manager.closeTab(stringOf(params, "tabId"));
-      return { ok: true };
-    });
-
-    ctx.actions.register(ACTION_KEYS.activateTab, async (params) => {
-      const entry = await entryFor(ctx, companyOf(params));
-      await entry.manager.activateTab(stringOf(params, "tabId"));
-      return { ok: true };
-    });
-
-    ctx.actions.register(ACTION_KEYS.navigate, async (params) => {
-      const entry = await entryFor(ctx, companyOf(params));
-      await entry.manager.navigate(stringOf(params, "url"), optionalString(params, "tabId"));
-      return { ok: true };
-    });
-
-    ctx.actions.register(ACTION_KEYS.history, async (params) => {
-      const entry = await entryFor(ctx, companyOf(params));
-      const action = params.action as HistoryAction;
-      if (!VALID_HISTORY.includes(action)) throw new Error("action must be back, forward or reload.");
-      await entry.manager.history(action, optionalString(params, "tabId"));
-      return { ok: true };
-    });
-
     ctx.actions.register(ACTION_KEYS.input, async (params) => {
       const entry = browsers.get(companyOf(params));
       if (!entry || !entry.manager.running) return { ok: false };
@@ -248,10 +200,8 @@ const plugin = definePlugin({
   async onValidateConfig(config) {
     const errors = configProblems(config);
     const warnings: string[] = [];
-    if (config.window === true) {
-      if (process.platform !== "linux") errors.push("The real browser window works on Linux only.");
-      else if (missingPrograms().length > 0) errors.push(`The real browser window needs these programs on the machine: ${missingPrograms().join(", ")}. On Debian: apt-get install xvfb xdotool xclip.`);
-    }
+    if (process.platform !== "linux") errors.push("The browser's window is shown from a display in memory. That works on Linux only.");
+    else if (missingPrograms().length > 0) errors.push(`The browser's window needs these programs on the machine: ${missingPrograms().join(", ")}. On Debian: apt-get install xvfb xdotool xclip.`);
     if (config.sandbox === false) warnings.push("Chromium's own sandbox is off. A web page that breaks out of the browser can then reach this machine.");
     return { ok: errors.length === 0, errors, warnings };
   },

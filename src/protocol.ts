@@ -12,7 +12,6 @@ export interface TabInfo {
   id: string;
   title: string;
   url: string;
-  active: boolean;
 }
 
 export interface LiveStats {
@@ -25,12 +24,10 @@ export interface LiveStats {
 export interface BrowserState {
   running: boolean;
   starting: boolean;
+  /** The tabs the plugin knows of. Which one is in front is the browser's own business, and it does not say. */
   tabs: TabInfo[];
-  activeTabId: string | null;
+  /** Size of the display the browser's window fills. Pointer positions use this size. */
   viewport: Viewport;
-  headless: boolean;
-  /** True when the picture is the browser's real window, with its own tabs and address bar. The page then draws none of its own. */
-  window: boolean;
   /** The operating system of the machine the browser runs on, as Node names it. */
   platform: string;
   /** The last thing that went wrong, in plain words, or null. */
@@ -41,8 +38,7 @@ export interface BrowserState {
 export interface FrameEvent {
   type: "frame";
   seq: number;
-  tabId: string;
-  /** Size of the page the picture shows, in page pixels. Pointer positions use this size. */
+  /** Size of the window the picture shows, in pixels. Pointer positions use this size. */
   width: number;
   height: number;
   /** One JPEG picture, base64. */
@@ -68,8 +64,6 @@ export type InputEvent =
   | { kind: "text"; text: string }
   /** Pasted text. It is put into the page in one piece, whatever keys are held down. */
   | { kind: "paste"; text: string };
-
-export type HistoryAction = "back" | "forward" | "reload";
 
 /**
  * The answer to "anything new?". The page says which picture and which state it already has;
