@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- The setting "Start address" works again. Since the browser is started like a person's, it opened on its own new-tab page whatever the setting said. The address now goes to Chromium at its start.
+- Cleaned up after the drawn view: four functions of the browser manager that nothing called any more are gone, and the security note no longer speaks of the plugin's own address bar.
+
 ## 0.7.0
 
 - **Copy out of the remote browser.** Your copy shortcut (and cut) copies what is selected in the remote browser and puts that text on your own computer's clipboard. A short note under the picture says whether it worked. Text only. A copy made with the remote browser's own menu stays in the remote browser.

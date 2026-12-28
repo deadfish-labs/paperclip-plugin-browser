@@ -15,7 +15,7 @@ Please do not open a public issue for a weakness. Use the repository's private "
 ## What it does on purpose
 
 - It starts Chromium with a debugging port on 127.0.0.1 and attaches to it. The port has no password, so every program on the same machine can use the browser and its logins. Nothing outside the machine can reach the port.
-- It opens only `http` and `https` addresses from the address bar.
+- The agents' `open` tool takes only `http` and `https` addresses. The browser's own address bar opens what any browser opens, also files on the machine that Paperclip's user can read.
 - It keeps one profile folder per company.
 
 ## Known limits

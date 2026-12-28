@@ -176,7 +176,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 - **Who may use the page.** Everyone who can open Paperclip can.
 - **Pictures for agents.** An agent reads a page as text and cannot look at it.
 - **Rules per site.** An agent with the tools can open any web page and use any login in the browser.
-- **Files.** No upload and no download, for people or for agents.
+- **Files.** Nothing travels between your computer and the remote browser, for people or for agents.
 - **Pictures and files on the clipboard.** Copy and paste carry text only.
 - **Pop-up boxes** (`alert`, `confirm`). They are dismissed without being shown.
 - **Tabs after a restart.** Logins are kept, open tabs are not. A restart of Paperclip, or of the plugin, stops the browser until somebody presses Start again.

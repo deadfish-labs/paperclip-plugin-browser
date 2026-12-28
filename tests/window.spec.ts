@@ -123,7 +123,7 @@ describe.skipIf(!canShowWindow)("the browser's window on a display in memory", (
     const state = manager.state();
     expect(state).toMatchObject({ running: true, viewport: { width: 1000, height: 700 } });
     firstTab = state.tabs[0]?.id ?? "";
-    await manager.navigate(address, firstTab);
+    await manager.load(firstTab, address);
     await until(async () => (await page(firstTab).title()) === "Shop", "the test page");
     const frame = await until(() => frames().at(-1), "a picture");
     const picture = await sharp(Buffer.from(frame.data, "base64")).metadata();
@@ -349,12 +349,12 @@ describe.skipIf(!canShowWindow)("the real window's browser, started like a perso
   });
 
   it("is a browser that a site takes for a person's, as the one on the old machine was", async () => {
-    await manager.navigate(address, firstTab());
+    await manager.load(firstTab() ?? "", address);
     await until(() => windowNamed("^webdriver false"), "the page to see a browser no test program started");
   });
 
   it("keeps a login over a stop and a start", async () => {
-    await manager.navigate(`${address}signin`, firstTab());
+    await manager.load(firstTab() ?? "", `${address}signin`);
     await until(async () => (await inside().context?.cookies(address))?.some((cookie) => cookie.name === "who"), "the login");
     await manager.stop();
     expect(manager.state().running).toBe(false);
@@ -368,6 +368,22 @@ describe.skipIf(!canShowWindow)("the real window's browser, started like a perso
     inside().child?.kill("SIGTERM");
     await until(() => !manager.state().running && !existsSync(path.join(folder, "Xvfb_screen0")), "the browser and its display to be gone");
     expect(manager.state().tabs).toEqual([]);
+  });
+
+  it("opens on the start address of the settings", async () => {
+    await manager.stop();
+    const other = new BrowserManager({
+      profileDir,
+      config: resolveConfig({ viewportWidth: 1000, viewportHeight: 700, sandbox, startUrl: address }),
+      emit: () => undefined,
+    });
+    try {
+      await other.start();
+      await until(() => other.state().tabs.some((tab) => tab.url.startsWith(address)), "the start address in a tab");
+      expect(other.state().tabs).toHaveLength(1);
+    } finally {
+      await other.stop();
+    }
   });
 
   it("ends a browser that a dead worker left on the profile, and starts", async () => {

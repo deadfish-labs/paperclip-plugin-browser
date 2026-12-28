@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from "playwright-core";
 import { displayFolderFor, normalizeAddress, type BrowserConfig } from "../config.js";
 import { VirtualDisplay } from "./display.js";
@@ -141,7 +140,7 @@ export class BrowserManager {
   }
 
   private async launch(): Promise<void> {
-    const { config, profileDir } = this.options;
+    const { profileDir } = this.options;
     this.lastError = null;
     try {
       await mkdir(profileDir, { recursive: true, mode: 0o700 });
@@ -154,13 +153,7 @@ export class BrowserManager {
       });
       context.on("close", () => this.onClosed());
       for (const page of context.pages()) this.register(page);
-      const first = this.tabs.keys().next().value ?? (await this.openTab());
-      const page = this.tabs.get(first);
-      if (page && safeUrl(page) === "about:blank" && config.startUrl !== "about:blank") {
-        const address = normalizeAddress(config.startUrl);
-        if (address) await page.goto(address, { waitUntil: "commit" }).catch((error: unknown) => this.remember(error));
-      }
-      await this.activateTab(first);
+      if (this.tabs.size === 0) await this.createTab(false);
       this.log("info", "browser started", { tabs: this.tabs.size });
     } catch (error) {
       this.remember(error);
@@ -193,6 +186,7 @@ export class BrowserManager {
     this.display = display;
     await display.start();
     const port = await freePort();
+    const startAddress = normalizeAddress(config.startUrl);
     const child = spawn(
       config.executablePath || chromium.executablePath(),
       [
@@ -214,6 +208,8 @@ export class BrowserManager {
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
         ...(config.sandbox ? [] : ["--no-sandbox"]),
+        // The page the browser opens on, when the settings name one. Without it Chromium shows its own new-tab page.
+        ...(startAddress && startAddress !== "about:blank" ? [startAddress] : []),
       ],
       { env: { ...process.env, ...AGENT_RUN_MARK, ...display.env }, stdio: "ignore" },
     );
@@ -354,23 +350,6 @@ export class BrowserManager {
     return { id, page };
   }
 
-  async openTab(address?: string): Promise<string> {
-    this.requireContext();
-    let target: string | null = null;
-    if (address !== undefined && address.trim() !== "") {
-      target = normalizeAddress(address);
-      if (!target) throw new Error("That is not a web address.");
-    }
-    const id = await this.createTab(false);
-    await this.activateTab(id);
-    if (target && target !== "about:blank") {
-      const { page } = this.requireTab(id);
-      await page.goto(target, { waitUntil: "commit" }).catch((error: unknown) => this.remember(error));
-    }
-    this.emitStateSoon();
-    return id;
-  }
-
   async closeTab(tabId: string): Promise<void> {
     const { page } = this.requireTab(tabId);
     if (this.tabs.size <= 1) {
@@ -382,7 +361,7 @@ export class BrowserManager {
     await page.close();
   }
 
-  /** A channel to the browser as a whole, over the same pipe. It can ask for a tab that opens behind the others. */
+  /** A channel to the browser as a whole, over the same connection. It can ask for a tab that opens behind the others. */
   private async session(): Promise<CDPSession> {
     if (this.browserSession) return this.browserSession;
     const context = this.requireContext();
@@ -451,22 +430,6 @@ export class BrowserManager {
       waiting(id);
       return;
     }
-  }
-
-  /** Bring a tab to the front of the window. */
-  async activateTab(tabId: string): Promise<void> {
-    const { page } = this.requireTab(tabId);
-    await page.bringToFront().catch(() => undefined);
-    this.emitStateSoon();
-  }
-
-  async navigate(address: string, tabId?: string | null): Promise<void> {
-    const target = normalizeAddress(address);
-    if (!target) throw new Error("That is not a web address.");
-    const { page } = this.requireTab(tabId);
-    this.lastError = null;
-    await page.goto(target, { waitUntil: "commit" }).catch((error: unknown) => this.remember(error));
-    this.emitStateSoon();
   }
 
   // -------------------------------------------------------------------------
@@ -565,12 +528,6 @@ export class BrowserManager {
     await page.waitForLoadState("domcontentloaded", { timeout: SETTLE_TIMEOUT_MS }).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 250));
     this.emitStateSoon();
-  }
-
-  /** A picture of what a tab shows, as a JPEG. */
-  async picture(tabId: string): Promise<Buffer> {
-    const { page } = this.requireTab(tabId);
-    return page.screenshot({ type: "jpeg", quality: 70, timeout: STEP_TIMEOUT_MS });
   }
 
   /** Replay pointer and keyboard input in the window, in the order it was made. */

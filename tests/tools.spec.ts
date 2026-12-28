@@ -32,7 +32,6 @@ const PAGE = `<!doctype html>
     <label>Name <input id="name" /></label>
     <label>Size <select id="size"><option>Small</option><option>Big</option></select></label>
     <a href="/long">Long page</a>
-    <a href="/other" target="_blank" rel="opener">In a new window</a>
     <div style="height: 3000px"></div>
     <script>
       document.getElementById("go").addEventListener("click", () => { document.title = "Bought"; });
@@ -275,7 +274,7 @@ describe.skipIf(!canShowWindow)("the agents' tools with a real Chromium", () => 
     // Chromium shows its environment to nobody, so this looks at the process the test machine runs.
     const { execFileSync } = await import("node:child_process");
     if (process.platform !== "linux" && process.platform !== "darwin") return;
-    const list = execFileSync("ps", process.platform === "linux" ? ["eww", "-o", "command", "-C", "chrome,chrome-headless-shell,headless_shell,chromium"] : ["eww", "-ax", "-o", "command"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const list = execFileSync("ps", process.platform === "linux" ? ["eww", "-o", "command", "-C", "chrome,chromium"] : ["eww", "-ax", "-o", "command"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const mine = list.split("\n").filter((line) => line.includes(profileDir));
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.some((line) => line.includes("PAPERCLIP_RUN_ID=paperclip-plugin-browser"))).toBe(true);

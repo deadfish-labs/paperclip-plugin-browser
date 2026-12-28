@@ -18,7 +18,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The tests drive a real Chromium, also with a real window on a display in memory.
+      # The tests drive a real Chromium with its window on a display in memory. The small page tests use the windowless build.
       - run: npx playwright-core install --with-deps chromium
       - run: sudo apt-get install -y --no-install-recommends xvfb xdotool xclip
       - run: npm run check
