@@ -21,7 +21,7 @@ import {
 import { ACTION_KEYS, DATA_KEYS, PAGE_ROUTE } from "../constants.js";
 import { toPagePoint } from "../geometry.js";
 import { keyToInput, textToInput } from "../keys.js";
-import type { BrowserState, MouseButton, TabInfo } from "../protocol.js";
+import type { BrowserState, MouseButton } from "../protocol.js";
 import { LiveMeter, useInputSender, useLivePoll, type LiveNumbers } from "./live.js";
 import { announceMenuEntry, createMenuMount, isMenuEntryShown, placeMenuMount, subscribeMenuEntry } from "./menu.js";
 
@@ -81,20 +81,6 @@ const primaryButtonStyle: CSSProperties = {
   background: "var(--foreground)",
   color: "var(--background)",
   borderColor: "var(--foreground)",
-};
-
-const iconButtonStyle: CSSProperties = { ...buttonStyle, padding: "6px 8px", minWidth: "32px", textAlign: "center" };
-
-const inputStyle: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  border,
-  borderRadius: "8px",
-  background: "transparent",
-  color: "inherit",
-  padding: "6px 10px",
-  fontSize: "13px",
-  lineHeight: "18px",
 };
 
 const mutedStyle: CSSProperties = { fontSize: "12px", opacity: 0.7 };
@@ -319,8 +305,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const [hasPicture, setHasPicture] = useState(false);
   const [focused, setFocused] = useState(false);
   const [numbers, setNumbers] = useState<LiveNumbers>({ fps: 0, frameKb: 0, inputDelayMs: null });
-  const [address, setAddress] = useState("");
-  const [editingAddress, setEditingAddress] = useState(false);
 
   const pageRef = useRef<HTMLDivElement>(null);
   const pageHeight = useFillHeight(pageRef);
@@ -340,11 +324,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
     start: usePluginAction(ACTION_KEYS.start),
     stop: usePluginAction(ACTION_KEYS.stop),
     poll: usePluginAction(ACTION_KEYS.poll),
-    openTab: usePluginAction(ACTION_KEYS.openTab),
-    closeTab: usePluginAction(ACTION_KEYS.closeTab),
-    activateTab: usePluginAction(ACTION_KEYS.activateTab),
-    navigate: usePluginAction(ACTION_KEYS.navigate),
-    history: usePluginAction(ACTION_KEYS.history),
     input: usePluginAction(ACTION_KEYS.input),
   };
   const actions = useRef(currentActions);
@@ -371,12 +350,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
     const timer = window.setInterval(() => setNumbers(meter.current.read()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const activeTab: TabInfo | null = state?.tabs.find((tab) => tab.active) ?? null;
-  const activeUrl = activeTab?.url ?? "";
-  useEffect(() => {
-    if (!editingAddress) setAddress(activeUrl === "about:blank" ? "" : activeUrl);
-  }, [activeUrl, editingAddress]);
 
   const run = useCallback(async (label: string, work: () => Promise<unknown>) => {
     setBusy(label);
@@ -406,8 +379,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
 
   const running = Boolean(state?.running);
   const live = running && hasPicture;
-  /** The picture is the browser's real window: it has its own tabs and address bar, so the page draws none. */
-  const windowed = Boolean(state?.window);
 
   function onMouseDown(event: ReactMouseEvent) {
     if (!live) return;
@@ -506,19 +477,9 @@ function BrowserScreen({ companyId }: { companyId: string }) {
     takeText(native.inputType === "insertFromPaste" || native.inputType === "insertFromDrop");
   }
 
-  function onSubmitAddress(event: FormEvent) {
-    event.preventDefault();
-    const url = address.trim();
-    if (!url || !running) return;
-    setEditingAddress(false);
-    void run("go", () => actions.current.navigate({ companyId, url }));
-    trapRef.current?.focus({ preventScroll: true });
-  }
-
   const stats: string[] = [];
   stats.push(connected ? "Connected" : "Connecting…");
   if (state) stats.push(`${state.viewport.width} × ${state.viewport.height}`);
-  if (state) stats.push(state.window ? "the browser's own window" : state.headless ? "no window on the machine" : "window on the machine");
   if (live) {
     stats.push(`${numbers.fps} pictures a second`);
     if (numbers.frameKb > 0) stats.push(`${numbers.frameKb} KB each`);
@@ -537,50 +498,8 @@ function BrowserScreen({ companyId }: { companyId: string }) {
             {busy === "start" || state?.starting ? "Starting…" : "Start browser"}
           </button>
         )}
-        {windowed ? <span style={{ ...mutedStyle, flex: 1 }}>This is the browser's own window. Use its tabs and its address bar.</span> : null}
-        {windowed ? null : (
-          <>
-            <button type="button" title="Back" aria-label="Back" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "back" }))}>
-              ←
-            </button>
-            <button type="button" title="Forward" aria-label="Forward" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "forward" }))}>
-              →
-            </button>
-            <button type="button" title="Reload" aria-label="Reload" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "reload" }))}>
-              ⟳
-            </button>
-            <form onSubmit={onSubmitAddress} style={{ ...rowStyle, flex: 1 }}>
-              <input
-                aria-label="Address"
-                placeholder={running ? "Type an address and press Enter" : "Start the browser first"}
-                style={disabled(inputStyle, !running)}
-                disabled={!running}
-                value={address}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => setAddress(event.target.value)}
-                onFocus={() => setEditingAddress(true)}
-                onBlur={() => setEditingAddress(false)}
-              />
-            </form>
-          </>
-        )}
-      </div>
-
-      <div style={{ ...rowStyle, overflowX: "auto", paddingBottom: "2px", display: windowed ? "none" : "flex" }} role="tablist" aria-label="Tabs">
-        {(state?.tabs ?? []).map((tab) => (
-          <TabChip
-            key={tab.id}
-            tab={tab}
-            onPick={() => void run("tab", () => actions.current.activateTab({ companyId, tabId: tab.id }))}
-            onClose={() => void run("tab", () => actions.current.closeTab({ companyId, tabId: tab.id }))}
-          />
-        ))}
-        {running ? (
-          <button type="button" title="New tab" aria-label="New tab" style={iconButtonStyle} onClick={() => void run("tab", () => actions.current.openTab({ companyId }))}>
-            +
-          </button>
-        ) : null}
+        {/* The picture is the browser's real window: it has its own tabs and address bar, so the page draws none. */}
+        <span style={{ ...mutedStyle, flex: 1 }}>This is the browser's own window. Use its tabs and its address bar.</span>
       </div>
 
       {problem || state?.error ? (
@@ -633,32 +552,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
         {stats.join(" · ")}
         {live && !focused ? " · click the picture to type in it" : ""}
       </div>
-    </div>
-  );
-}
-
-function TabChip({ tab, onPick, onClose }: { tab: TabInfo; onPick: () => void; onClose: () => void }) {
-  const style: CSSProperties = {
-    display: "flex",
-    alignItems: "center",
-    gap: "4px",
-    border,
-    borderRadius: "8px",
-    padding: "2px 2px 2px 10px",
-    fontSize: "12px",
-    maxWidth: "220px",
-    flexShrink: 0,
-    background: tab.active ? "color-mix(in srgb, var(--foreground) 10%, transparent)" : "transparent",
-  };
-  const plain: CSSProperties = { appearance: "none", border: "none", background: "transparent", color: "inherit", cursor: "pointer", fontSize: "12px", padding: "4px 2px" };
-  return (
-    <div style={style}>
-      <button type="button" role="tab" aria-selected={tab.active} title={tab.url} onClick={onPick} style={{ ...plain, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: tab.active ? 600 : 400 }}>
-        {tab.title || "New tab"}
-      </button>
-      <button type="button" aria-label={`Close ${tab.title || "tab"}`} title="Close tab" onClick={onClose} style={{ ...plain, padding: "4px 6px", opacity: 0.7 }}>
-        ×
-      </button>
     </div>
   );
 }

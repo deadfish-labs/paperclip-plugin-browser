@@ -11,9 +11,9 @@ describe("resolveConfig", () => {
   });
 
   it("keeps good values and clamps numbers that are out of range", () => {
-    const config = resolveConfig({ profileDir: "/srv/profiles", headless: false, viewportWidth: 99999, jpegQuality: 1, maxFps: "5" }, home);
+    const config = resolveConfig({ profileDir: "/srv/profiles", sandbox: false, viewportWidth: 99999, jpegQuality: 1, maxFps: "5" }, home);
     expect(config.profileDir).toBe("/srv/profiles");
-    expect(config.headless).toBe(false);
+    expect(config.sandbox).toBe(false);
     expect(config.viewportWidth).toBe(3840);
     expect(config.jpegQuality).toBe(10);
     expect(config.maxFps).toBe(5);

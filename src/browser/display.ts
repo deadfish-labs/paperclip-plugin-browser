@@ -265,7 +265,9 @@ export class VirtualDisplay {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await writeFile(this.authority, authorityFile(randomBytes(16)), { mode: 0o600 });
     // Xvfb picks a free display number itself and writes it to its fourth channel when it is ready.
-    const server = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", "-noreset", "-fbdir", folder, "-auth", this.authority], {
+    // No pointer of its own is drawn (`-nocursor`): the viewer already sees their own computer's pointer over the
+    // picture, and a second one that follows it late only gets in the way.
+    const server = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", "-noreset", "-nocursor", "-fbdir", folder, "-auth", this.authority], {
       stdio: ["ignore", "ignore", "pipe", "pipe"],
     });
     let complaint = "";

@@ -1,6 +1,6 @@
 {
   "name": "paperclip-plugin-browser",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Paperclip plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.",
   "type": "module",
   "license": "MIT",
@@ -32,8 +32,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build",
-    "prepare": "npm run build",
-    "measure": "esbuild scripts/measure.ts --bundle --platform=node --format=esm --external:playwright-core --outfile=dist/measure.js --log-level=warning && node dist/measure.js"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "playwright-core": "^1.66.1",

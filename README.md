@@ -2,7 +2,7 @@
 
 A [Paperclip](https://paperclip.ing) plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.
 
-Open **Browser** in Paperclip and you see the page the browser is on. You can click, type, scroll, open tabs and close them, as if the browser were on your own computer. The browser keeps its profile between starts, so a site you signed in to stays signed in.
+Open **Browser** in Paperclip and you see the browser's own window: its tabs, its address bar, its menus and the page. You click, type and scroll in it as if the browser were on your own computer. The browser keeps its profile between starts, so a site you signed in to stays signed in.
 
 Agents can use the same browser through five tools, and you watch them work in it. See [Agents](#agents) and [What is not built yet](#what-is-not-built-yet).
 
@@ -12,12 +12,13 @@ Agents can use the same browser through five tools, and you watch them work in i
 - A **Browser** entry in the left menu. In Paperclip's newer sidebar it sits under Inbox. In the classic sidebar it sits with the other plugin entries.
 - A **Browser** button in the top bar, only while no sidebar shows the entry: on a narrow screen with the sidebar closed, for example.
 - One Chromium per company, each with its own profile folder.
-- Optionally the browser's **real window**: Chromium's own tabs, address bar and menus on the page, in place of the drawn tab row. See [The real browser window](#the-real-browser-window).
+- The browser's **real window**: Chromium's own tabs, address bar and menus, and the windows that sites open. See [The browser's window](#the-browsers-window).
 - Five **tools for agents**: open a page, read it, act on it, list the tabs, close a tab. Only the agents you pick get them.
-- A settings form: profile folder, page size, picture quality, pictures per second, with or without a window.
+- A settings form: profile folder, window size, picture quality, pictures per second.
 
 ## Requirements
 
+- Linux. The browser's window is on a display in memory, which needs the programs `Xvfb`, `xdotool` and `xclip`.
 - Paperclip 2026.1221.0. Other versions are untested.
 - Node 24.11 or newer, the same as Paperclip.
 - The plugin folder on the same machine as the Paperclip server. Paperclip loads local plugins straight from that folder.
@@ -40,16 +41,19 @@ npm install
 As the user that runs Paperclip, in the plugin folder:
 
 ```bash
-npx playwright-core install chromium
+npx playwright-core install --no-shell chromium
 ```
 
-Chromium needs system packages that a plugin cannot install. On Debian 13, as root:
+Chromium and its window need system packages that a plugin cannot install. On Debian 13, as root:
 
 ```bash
 apt-get install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation fonts-noto-color-emoji fonts-ipafont-gothic
+apt-get install -y --no-install-recommends xvfb xdotool xclip fonts-dejavu-core
 ```
 
-On another system, `npx playwright-core install-deps chromium` (as root) installs what that system needs.
+The second line is the display in memory, the two programs that give it your mouse, keys and pasted text, and a plain font for the browser's own tab row.
+
+On another Linux, `npx playwright-core install-deps chromium` (as root) installs what Chromium needs there.
 
 ### 3. Install the plugin in Paperclip
 
@@ -73,8 +77,8 @@ Reload any open Paperclip tab. **Browser** is then in the left menu.
 
 1. Open **Browser** in the left menu.
 2. Press **Start browser**.
-3. Type an address and press Enter.
-4. Click the picture to work in the page. A blue ring shows that your keyboard now types in the remote browser.
+3. Click the picture. A blue ring shows that your keyboard now types in the remote browser.
+4. Use the browser as you use any browser: its own address bar, its own tabs.
 
 Paste works with your normal paste shortcut: the text comes from your own clipboard.
 
@@ -100,7 +104,7 @@ Every agent you pick can use **every login the browser holds**. Pick as few as y
 How it behaves:
 
 - **A page is read as text**, not as a picture. Each part that can be used has a short name such as `e12`. The agent clicks and types by that name. The names hold until the page changes.
-- **Each agent has its own tab.** It opens behind the tab you are looking at and never takes your picture away. Click the tab on the Browser page to watch the agent work in it.
+- **Each agent has its own tab.** It opens behind the tab that is in front, in the same window. You see it in Chromium's tab row; click it there to watch the agent work in it. A window that an agent's page opens by itself can still come to the front: the browser decides that.
 - **Taking over.** For a sign-in, a captcha or a code by phone, the agent is told to ask a person. You open the Browser page, click the agent's tab, do the step, and tell the agent to go on.
 - **The browser starts by itself** when an agent needs it. After a restart of Paperclip the first call starts it again; the logins are still there, the open tabs are not.
 - **No pictures for agents.** Paperclip 2026.1221.0 hands a tool's answer to the model as text only.
@@ -114,54 +118,39 @@ How it behaves:
 | Setting | Default | What it does |
 |---|---|---|
 | Profile folder | `~/.paperclip-plugin-browser/profiles` | Where logins are kept. One sub-folder per company. |
-| Show the real browser window | off | On: the page shows Chromium's own window. See below. |
-| Run without a window | on | Off gives a normal window, which on a Linux server needs a virtual display. Does not count while "Show the real browser window" is on. |
-| Page width, page height | 1280 × 800 | The size of the page in the remote browser. With the real window: the size of the window. |
+| Window width, window height | 1280 × 800 | The size of the browser's window. |
 | Picture quality | 60 | 10 to 95. Lower is faster and blurrier. |
 | Most pictures per second | 10 | 1 to 30. |
 | Start address | blank page | The page a new browser opens first. |
 | Browser program | Playwright's Chromium | Full path of another Chromium to use. |
 | Chromium's own sandbox | on | Leave it on. |
 
-### The real browser window
+### The browser's window
 
-By default the page shows one tab of a browser that has no window, and draws its own row of tabs and its own address bar. With **Show the real browser window** switched on, Chromium runs with a real window and the page shows all of it: Chromium's own tabs, address bar, menus, and the windows that sites open.
-
-It needs Linux and three programs on the Paperclip machine. On Debian, as root:
-
-```bash
-apt-get install -y --no-install-recommends xvfb xdotool xclip
-```
-
-Then switch the setting on, and stop and start the browser.
+Chromium runs with a real window, and the page shows all of it.
 
 - **Where the window is.** On a display that exists only in memory (`Xvfb`), which the plugin starts and stops together with the browser. Nothing needs a screen, and Paperclip needs no `DISPLAY`.
-- **How the browser is started.** Like a person's browser: the plugin runs Chromium itself, with a debugging port on the machine's own address, and attaches to that port. A browser started like this takes a sign-in at sites that refuse one in a browser a test program started; Google is one. So you sign in right in the window. Read the note on the port under Security.
+- **How the browser is started.** Like a person's browser: the plugin runs Chromium itself, with a debugging port on the machine's own address, and attaches to that port. A browser started like this takes a sign-in at sites that refuse one in a browser a test program started; Google is one. So you sign in right in the window. Read the note on the port under [Security](#security).
 - **Your mouse and keys** go to that display as if they came from a real mouse and keyboard, so they also work in the address bar and in menus.
 - **Paste** from your own computer works: the text is put on the display's clipboard and pasted there.
 - **Letters that are not on a US keyboard** (ã, ü, €) are typed a little slower. An emoji goes through the display's clipboard.
 - **Agents** keep their tools. An agent's tab opens behind the tab that is in front, in the same window, and you see it in Chromium's tab row. A window that an agent's page opens by itself can still come to the front: the browser decides that.
-- **The pointer of the display** is in the picture and goes where you click.
+- **One pointer.** The pointer you see is your own computer's. The display draws none of its own, so nothing trails behind yours. The price: the pointer does not change its shape over a link or a text field.
 - **Double clicks** depend on both clicks reaching the machine quickly. Over a slow connection use Enter or the page's own buttons.
 - **Who can see the display.** It has its own key, kept in a folder only Paperclip's user can read. Without the key no other program on the machine can watch the display or type into it.
-
-### With a normal window, the older way
-
-"Run without a window" switched off, without "Show the real browser window", gives a normal window that the page still shows one tab of. On a Linux server that needs a display you set up yourself (`xvfb-run -a` in front of Paperclip's start command, or `DISPLAY` in its environment). This was not tested by the authors on a server. The real browser window above needs none of it.
 
 ## How it works
 
 ```
 your browser ── asks "anything new?" ──▶ Paperclip ──▶ plugin worker ──▶ Chromium
-     ▲                                                     │   (a pipe, or a local port)
+     ▲                                                     │   (a local port)
      └──────────── newest picture, tab list ◀──────────────┘
 ```
 
-- **The picture.** Chromium sends a JPEG each time the page changes. The worker keeps only the newest one. The page in Paperclip asks the worker "anything new?", and the worker holds that question open until it has a newer picture or a changed tab list. A slow viewer skips pictures, it never falls behind.
-- **Your input.** Clicks, the wheel and keys travel as plugin actions and are replayed in Chromium, in order.
+- **The picture.** Chromium draws its window on an X display in memory. Xvfb keeps the display's picture in a file; the worker looks at the file several times a second and makes a JPEG when it changed. The worker keeps only the newest one. The page in Paperclip asks the worker "anything new?", and the worker holds that question open until it has a newer picture or a changed tab list. A slow viewer skips pictures, it never falls behind.
+- **Your input.** Clicks, the wheel and keys travel as plugin actions and are given to the display with `xdotool`, in order.
 - **Nobody watching.** When no page has asked for twenty seconds, the worker stops making pictures. The browser keeps running.
 - **The menu entry.** Paperclip's classic sidebar has a place for plugin entries. The newer sidebar of Paperclip 2026.1221.0 has none. There the plugin looks for the Inbox row in the page and puts its own row under it, and puts it back when Paperclip draws the sidebar again. If a later Paperclip builds that sidebar differently and the row is not found, nothing breaks: the button in the top bar shows instead.
-- **The real window.** With that setting on, Chromium draws on an X display in memory. Xvfb keeps the display's picture in a file; the worker looks at the file several times a second and sends a JPEG when it changed. Your input is given to the display with `xdotool`.
 - **Why not a push channel.** Paperclip's plugin kit has one (`ctx.streams`, `usePluginStream`), but Paperclip 2026.1221.0 never switches it on: its address answers 501. When Paperclip does switch it on, the picture can move to it.
 
 ## Security
@@ -170,32 +159,13 @@ Read this before you install the plugin on a machine that matters.
 
 - **Whoever can open Paperclip can use the browser, with its logins.** The plugin has no login of its own. It relies on whatever protects your Paperclip.
 - **Pages are rendered on the Paperclip machine.** That machine also holds Paperclip's database and keys. Chromium's own sandbox is what stands between a hostile page and the machine, so the plugin starts Chromium with the sandbox on and warns when you switch it off.
-- **Without the real window: no debugging port.** The worker controls Chromium over a pipe that no other program can use.
-- **With the real window: a debugging port on the machine's own address.** Nothing outside the machine can reach it. But the port has no password: every program on the same machine, under any user, can use the browser and its logins through it. Agents that run commands on the Paperclip machine are such programs. Switch the real window on only where you accept that.
+- **A debugging port on the machine's own address.** The plugin starts Chromium with one and attaches to it. Nothing outside the machine can reach it. But the port has no password: every program on the same machine, under any user, can use the browser and its logins through it. Agents that run commands on the Paperclip machine are such programs. Install the plugin only where you accept that.
 - **The profile folder holds your logins.** It is created with access for its owner only. Keep it out of backups you share and out of any folder agents can read.
 - **An agent with the tools has every login in the browser.** There is no rule per site or per account. The only choice is which agents get the tools.
 - **The browser cannot act as you in Paperclip.** Paperclip gives a program on its own machine free use of its API, unless the program carries the mark of an agent's run. The plugin starts Chromium with such a mark. Without it, an agent could open Paperclip's local address in the browser and do what only you may do. This rests on how Paperclip 2026.1221.0 tells programs apart; check it again after an upgrade of Paperclip (open `http://127.0.0.1:<port>/api/companies` in the browser: it must not list your companies).
-- **The address bar opens web pages only** (`http` and `https`). Local files and browser-internal pages are refused. A page can still link to anything a normal browser can open.
+- **The browser's own address bar opens what any browser opens**, also files on the Paperclip machine that Paperclip's user can read, and the browser's internal pages. Whoever can open the Browser page can read those files. The agents' `open` tool takes web addresses only (`http` and `https`).
 
 Found a problem? See [SECURITY.md](SECURITY.md).
-
-## Measured
-
-On the authors' machine (Apple silicon, no window, 1280 × 800, quality 60). Run `npm run measure` for your own numbers.
-
-| | 10 pictures a second (default) | 30 pictures a second |
-|---|---|---|
-| Pictures a second while a page scrolls | 9.9 | 24.4 |
-| Size of one picture, a busy page | about 150 KB | about 150 KB |
-| Data while scrolling without a break | about 86 MB a minute | about 212 MB a minute |
-| From a click to the next picture, middle value | 31 ms | 30 ms |
-| Memory with three tabs | about 590 MB | |
-
-Left open for eleven minutes inside Paperclip, the live view kept running and still took typing at the end.
-
-Also seen on Debian 13 in an unprivileged LXC container: Chromium starts with its sandbox on, the first picture arrives, and a stop leaves no process behind. There the browser with one tab used about 490 MB.
-
-A still page sends nothing. Inside Paperclip, on the same machine, the page showed 30 to 100 ms from a click to the changed picture. Over the internet, add your connection's delay twice.
 
 ## What is not built yet
 
@@ -208,16 +178,17 @@ A still page sends nothing. Inside Paperclip, on the same machine, the page show
 - **Tabs after a restart.** Logins are kept, open tabs are not. A restart of Paperclip, or of the plugin, stops the browser until somebody presses Start again.
 - **Two people at once.** Both see the same picture and share one pointer.
 - **Phones.** The page works with a mouse and a keyboard. Touch was not tested.
+- **macOS and Windows.** The browser's window needs Linux.
 
 ## Installing with an AI assistant
 
-> **Note:** You can ask an AI coding agent with terminal access to do the setup for you. It needs root for Chromium's system packages and must run commands as a Paperclip instance admin. Example prompt:
+> **Note:** You can ask an AI coding agent with terminal access to do the setup for you. It needs root for the system packages and must run commands as a Paperclip instance admin. Example prompt:
 >
 > ```text
 > Install the Paperclip plugin from https://github.com/deadfish-labs/paperclip-plugin-browser on this machine:
 > 1. Clone it to a permanent folder and run `npm install` there.
-> 2. As the user that runs Paperclip, run `npx playwright-core install chromium` in that folder.
->    As root, run `npx playwright-core install-deps chromium`.
+> 2. As the user that runs Paperclip, run `npx playwright-core install --no-shell chromium` in that folder.
+>    As root, run `npx playwright-core install-deps chromium` and install the packages xvfb, xdotool and xclip.
 > 3. Install it as a local plugin with `npx paperclipai plugin install <absolute path> --local`,
 >    then confirm with `npx paperclipai plugin list` that "Browser" is ready.
 > If a command fails because I am not signed in, ask me to run
@@ -233,8 +204,7 @@ A still page sends nothing. Inside Paperclip, on the same machine, the page show
 npm install          # also builds
 npm run dev          # rebuild on change
 npm run typecheck
-npm test             # includes tests that drive a real Chromium, skipped when none is installed
-npm run measure      # frame rate, picture size, click delay, memory
+npm test             # the tests that drive a real Chromium need Linux with Xvfb, xdotool and xclip, and are skipped elsewhere
 npm run check        # typecheck, tests and build, as CI runs them
 ```
 
@@ -246,11 +216,11 @@ Layout:
 |---|---|
 | `src/manifest.ts` | What the plugin tells Paperclip about itself, and the settings form |
 | `src/worker.ts` | The plugin's server half: one browser per company, the actions the page calls |
-| `src/browser/manager.ts` | Chromium: start, stop, tabs, the live picture, replaying input |
-| `src/browser/display.ts` | The display in memory for the real window: its picture, and the pointer and keys given to it |
+| `src/browser/manager.ts` | Chromium: start, stop, tabs, what the agents' tools do in a tab |
+| `src/browser/display.ts` | The display in memory for the browser's window: its picture, and the pointer and keys given to it |
 | `src/hub.ts` | Holds the newest picture and answers viewers that ask for news |
 | `src/tools.ts` | The agents' tools: their texts, whose tab is whose, how a long page is cut into pieces |
-| `src/config.ts` | Settings, their limits, and which addresses the address bar accepts |
+| `src/config.ts` | Settings, their limits, and which addresses the agents' tools accept |
 | `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
 | `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar |
 

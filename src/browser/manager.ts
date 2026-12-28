@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from "playwright-core";
 import { displayFolderFor, normalizeAddress, type BrowserConfig } from "../config.js";
 import { VirtualDisplay } from "./display.js";
-import type { BrowserState, FrameEvent, HistoryAction, InputEvent, LiveEvent, TabInfo } from "../protocol.js";
+import type { BrowserState, FrameEvent, InputEvent, LiveEvent, TabInfo } from "../protocol.js";
 
 export interface ManagerOptions {
   /** The profile folder of this browser. Logins are kept here between starts. */
@@ -16,11 +16,6 @@ export interface ManagerOptions {
   log?(level: "info" | "warn" | "error", message: string, data?: Record<string, unknown>): void;
   /** Clock, replaceable in tests. */
   now?(): number;
-}
-
-interface Cast {
-  page: Page;
-  session: CDPSession;
 }
 
 /** A page as a program reads it: its parts as text, each thing that can be used with a short name like `e12`. */
@@ -45,8 +40,6 @@ const MAX_READING_CHARS = 400_000;
 const LOAD_TIMEOUT_MS = 30_000;
 const STEP_TIMEOUT_MS = 10_000;
 const SETTLE_TIMEOUT_MS = 5_000;
-const STILL_PICTURE_TRIES = 3;
-const STILL_PICTURE_GAP_MS = 300;
 const NEW_TAB_TIMEOUT_MS = 10_000;
 const PORT_TIMEOUT_MS = 20_000;
 const CLOSE_TIMEOUT_MS = 10_000;
@@ -59,15 +52,13 @@ const CLOSE_TIMEOUT_MS = 10_000;
 const AGENT_RUN_MARK = { PAPERCLIP_RUN_ID: "paperclip-plugin-browser" };
 
 /**
- * One real Chromium with one profile.
+ * One real Chromium with one profile, with its real window on a display that exists only in memory.
  *
- * With the real window, Chromium is started the way a person starts it, with a debugging port on this machine's own
- * address, and this class attaches to that port. A browser started like that takes a sign-in at sites that refuse one
- * in a browser a test program started (Google does). The price: the port has no password, so every program on the
- * same machine can use the browser and its logins. Nothing outside the machine can reach it.
+ * Chromium is started the way a person starts it, with a debugging port on this machine's own address, and this
+ * class attaches to that port. A browser started like that takes a sign-in at sites that refuse one in a browser a
+ * test program started (Google does). The price: the port has no password, so every program on the same machine can
+ * use the browser and its logins. Nothing outside the machine can reach it.
  * The port gets a number of its own. Asked to pick one itself (port 0), Chromium takes itself for a test browser.
- *
- * Without the real window the browser is controlled over a pipe (Playwright's default), which no other program can use.
  */
 export class BrowserManager {
   private context: BrowserContext | null = null;
@@ -75,8 +66,6 @@ export class BrowserManager {
   private readonly tabs = new Map<string, Page>();
   private readonly ids = new Map<Page, string>();
   private nextTabNumber = 1;
-  private activeTabId: string | null = null;
-  private cast: Cast | null = null;
   private watching = false;
   private lastError: string | null = null;
   private startedAt: string | null = null;
@@ -84,25 +73,20 @@ export class BrowserManager {
   private framesSent = 0;
   private bytesSent = 0;
   private lastFrameAt = 0;
-  private pendingFrame: string | null = null;
-  private frameTimer: NodeJS.Timeout | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
-  private titleTimer: NodeJS.Timeout | null = null;
   /** Page titles, as last read from each tab. Reading a title asks the page, so it is done in the background. */
   private readonly titles = new Map<string, string>();
   private inputChain: Promise<void> = Promise.resolve();
-  /** Tabs a program works in. They never push themselves in front of what the viewer is looking at. */
-  private readonly background = new Set<string>();
   /** Tabs this class asked the browser for, by the browser's own id, each with who waits for it. */
   private readonly asked = new Map<string, (tabId: string) => void>();
   /** Requests for a tab that the browser has not answered yet. */
   private readonly asking = new Set<Promise<unknown>>();
   private browserSession: CDPSession | null = null;
-  /** The display the browser's window is on, when the real window is shown. Null for the drawn view. */
+  /** The display the browser's window is on, while the browser runs. */
   private display: VirtualDisplay | null = null;
   private captureTimer: NodeJS.Timeout | null = null;
   private capturing = false;
-  /** With the real window: the browser's own process, and the connection to its debugging port. */
+  /** The browser's own process, and the connection to its debugging port. */
   private child: ChildProcess | null = null;
   private attached: Browser | null = null;
   private displayStopping: Promise<void> | null = null;
@@ -131,17 +115,13 @@ export class BrowserManager {
     const tabs: TabInfo[] = [];
     for (const [id, page] of this.tabs) {
       const url = safeUrl(page);
-      tabs.push({ id, title: this.titles.get(id) || titleFromUrl(url), url, active: id === this.activeTabId });
+      tabs.push({ id, title: this.titles.get(id) || titleFromUrl(url), url });
     }
     return {
       running: this.running,
       starting: this.starting !== null,
       tabs,
-      // With the real window the browser itself decides which tab is in front, and does not say which.
-      activeTabId: this.activeTabId,
       viewport: { width: config.viewportWidth, height: config.viewportHeight },
-      headless: config.window ? false : config.headless,
-      window: config.window,
       platform: process.platform,
       error: this.lastError,
       stats: { framesSent: this.framesSent, bytesSent: this.bytesSent, startedAt: this.startedAt },
@@ -165,15 +145,7 @@ export class BrowserManager {
     this.lastError = null;
     try {
       await mkdir(profileDir, { recursive: true, mode: 0o700 });
-      const context = config.window
-        ? await this.launchWindow()
-        : await chromium.launchPersistentContext(profileDir, {
-            headless: config.headless,
-            viewport: { width: config.viewportWidth, height: config.viewportHeight },
-            chromiumSandbox: config.sandbox,
-            env: { ...process.env, ...AGENT_RUN_MARK },
-            ...(config.executablePath ? { executablePath: config.executablePath } : {}),
-          });
+      const context = await this.launchWindow();
       this.context = context;
       this.startedAt = new Date(this.now()).toISOString();
       context.on("page", (page) => {
@@ -189,10 +161,10 @@ export class BrowserManager {
         if (address) await page.goto(address, { waitUntil: "commit" }).catch((error: unknown) => this.remember(error));
       }
       await this.activateTab(first);
-      this.log("info", "browser started", { headless: config.headless, window: config.window, tabs: this.tabs.size });
+      this.log("info", "browser started", { tabs: this.tabs.size });
     } catch (error) {
       this.remember(error);
-      await this.closeBrowser(this.context);
+      await this.closeBrowser();
       this.context = null;
       this.startedAt = null;
       await this.stopDisplay();
@@ -203,8 +175,8 @@ export class BrowserManager {
   }
 
   /**
-   * The real window: Chromium started like a person's browser on the display in memory, and a connection to its
-   * debugging port. The port is on this machine's own address only, and Chromium picks a free one itself.
+   * Chromium started like a person's browser on the display in memory, and a connection to its debugging port.
+   * The port is on this machine's own address only.
    */
   private async launchWindow(): Promise<BrowserContext> {
     const { config, profileDir } = this.options;
@@ -271,12 +243,9 @@ export class BrowserManager {
   }
 
   /** End the browser so that it writes its profile, logins included. */
-  private async closeBrowser(context: BrowserContext | null): Promise<void> {
+  private async closeBrowser(): Promise<void> {
     const child = this.child;
-    if (!child) {
-      await context?.close().catch((error: unknown) => this.remember(error));
-      return;
-    }
+    if (!child) return;
     if (child.exitCode === null && child.signalCode === null) {
       const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       // Chromium closes cleanly on this signal.
@@ -294,11 +263,9 @@ export class BrowserManager {
   /** Close the browser cleanly, so the profile is written to disk and logins are kept. */
   async stop(): Promise<void> {
     if (this.starting) await this.starting.catch(() => undefined);
-    const context = this.context;
-    if (!context && !this.child) return;
-    await this.stopCast();
+    if (!this.context && !this.child) return;
     this.stopCapture();
-    await this.closeBrowser(context);
+    await this.closeBrowser();
     this.onClosed();
     await this.stopDisplay();
     this.log("info", "browser stopped");
@@ -324,22 +291,14 @@ export class BrowserManager {
     if (!this.context && this.tabs.size === 0) return;
     this.context = null;
     this.attached = null;
-    this.cast = null;
     this.browserSession = null;
     this.tabs.clear();
     this.ids.clear();
     this.titles.clear();
-    this.background.clear();
     this.asked.clear();
     // A browser that closed by itself leaves its display behind. Nothing draws on it any more.
     if (this.display) void this.stopDisplay();
-    this.activeTabId = null;
     this.startedAt = null;
-    this.pendingFrame = null;
-    if (this.frameTimer) clearTimeout(this.frameTimer);
-    this.frameTimer = null;
-    if (this.titleTimer) clearInterval(this.titleTimer);
-    this.titleTimer = null;
     this.emitStateSoon();
   }
 
@@ -372,13 +331,6 @@ export class BrowserManager {
     this.tabs.delete(id);
     this.ids.delete(page);
     this.titles.delete(id);
-    this.background.delete(id);
-    if (this.cast?.page === page) this.cast = null;
-    if (this.activeTabId === id) {
-      this.activeTabId = null;
-      const next = [...this.tabs.keys()].pop();
-      if (next) void this.activateTab(next).catch(() => undefined);
-    }
     this.emitStateSoon();
   }
 
@@ -387,8 +339,8 @@ export class BrowserManager {
     return this.context;
   }
 
-  private requireTab(tabId?: string | null): { id: string; page: Page } {
-    const id = tabId ?? this.activeTabId;
+  private requireTab(tabId: string | null | undefined): { id: string; page: Page } {
+    const id = tabId;
     const page = id ? this.tabs.get(id) : undefined;
     if (!id || !page) throw new Error("That tab is no longer open.");
     return { id, page };
@@ -479,9 +431,8 @@ export class BrowserManager {
   }
 
   /**
-   * Decide where a new page goes.
-   * One this class asked for goes to whoever asked. One that a site opens itself (a sign-in window, a link in a new
-   * tab) comes to the front, unless it was opened from a tab a program works in while nobody looks at that tab.
+   * A new page that this class asked for goes to whoever asked. Any other one (a person's new tab, a window a site
+   * opens) the browser shows the way a browser does. There is nothing to place.
    */
   private async placeOpenedPage(id: string, page: Page): Promise<void> {
     // The browser may tell of the new page before it has answered the request for it.
@@ -492,31 +443,12 @@ export class BrowserManager {
       waiting(id);
       return;
     }
-    // In a real window the browser shows a new page the way a browser does. There is nothing to place.
-    if (this.display) return;
-    const opener = await page.opener().catch(() => null);
-    const openerId = opener ? this.ids.get(opener) : undefined;
-    if (openerId && this.background.has(openerId) && openerId !== this.activeTabId) {
-      this.background.add(id);
-      return;
-    }
-    await this.activateTab(id).catch(() => undefined);
   }
 
+  /** Bring a tab to the front of the window. */
   async activateTab(tabId: string): Promise<void> {
-    const { id, page } = this.requireTab(tabId);
+    const { page } = this.requireTab(tabId);
     await page.bringToFront().catch(() => undefined);
-    if (this.display) {
-      // The window shows the tab that is in front by itself.
-      this.emitStateSoon();
-      return;
-    }
-    this.activeTabId = id;
-    if (this.watching) {
-      await this.startCast(page);
-      // A tab that shows a still page sends no picture by itself. The viewer must not keep seeing the tab it left.
-      void this.sendStillPicture(page);
-    }
     this.emitStateSoon();
   }
 
@@ -529,17 +461,9 @@ export class BrowserManager {
     this.emitStateSoon();
   }
 
-  async history(action: HistoryAction, tabId?: string | null): Promise<void> {
-    const { page } = this.requireTab(tabId);
-    const options = { waitUntil: "commit" as const };
-    const step = action === "back" ? page.goBack(options) : action === "forward" ? page.goForward(options) : page.reload(options);
-    await step.catch((error: unknown) => this.remember(error));
-    this.emitStateSoon();
-  }
-
   // -------------------------------------------------------------------------
-  // For programs (an agent's tools). They name their tab, and what they do never takes the viewer's picture away.
-  // Unlike the viewer's actions above, a problem here is thrown back to the caller and not shown to the viewer.
+  // For programs (an agent's tools). They name their tab, and a new tab of theirs opens behind the one in front.
+  // A problem here is thrown back to the caller and not shown to the viewer.
   // -------------------------------------------------------------------------
 
   hasTab(tabId: string): boolean {
@@ -548,11 +472,7 @@ export class BrowserManager {
 
   /** Open an empty tab behind the one the viewer is looking at. */
   async openBackgroundTab(): Promise<string> {
-    const id = await this.createTab(true);
-    this.background.add(id);
-    // A browser that shows the drawn view and had no tab left needs one in front.
-    if (!this.display && !this.activeTabId) await this.activateTab(id);
-    return id;
+    return this.createTab(true);
   }
 
   /** Load an address in a tab and wait until the page can be read. */
@@ -622,47 +542,16 @@ export class BrowserManager {
     return page.screenshot({ type: "jpeg", quality: 70, timeout: STEP_TIMEOUT_MS });
   }
 
-  /** Replay pointer and keyboard input on the active tab, in the order it was made. */
+  /** Replay pointer and keyboard input in the window, in the order it was made. */
   input(events: InputEvent[]): Promise<void> {
     const run = this.inputChain.then(() => this.replay(events));
     this.inputChain = run.catch(() => undefined);
     return run;
   }
 
+  /** The window takes the pointer and the keys like a screen with a mouse and a keyboard would. */
   private async replay(events: InputEvent[]): Promise<void> {
-    if (this.display) {
-      // The real window takes the pointer and the keys like a screen with a mouse and a keyboard would.
-      await this.display.input(events);
-      return;
-    }
-    const { page } = this.requireTab();
-    for (const event of events) {
-      switch (event.kind) {
-        case "mouse":
-          if (event.action === "move") await page.mouse.move(event.x, event.y);
-          else {
-            await page.mouse.move(event.x, event.y);
-            const options = { button: event.button ?? "left", clickCount: event.clickCount ?? 1 };
-            if (event.action === "down") await page.mouse.down(options);
-            else await page.mouse.up(options);
-          }
-          break;
-        case "wheel":
-          await page.mouse.move(event.x, event.y);
-          await page.mouse.wheel(event.deltaX, event.deltaY);
-          break;
-        case "key":
-          if (event.action === "down") await page.keyboard.down(event.key);
-          else await page.keyboard.up(event.key);
-          break;
-        case "text":
-          await page.keyboard.type(event.text);
-          break;
-        case "paste":
-          await page.keyboard.insertText(event.text);
-          break;
-      }
-    }
+    await this.display?.input(events);
   }
 
   /**
@@ -675,31 +564,16 @@ export class BrowserManager {
     if (this.context && this.display) {
       this.startCapture();
       await this.sendDisplayPicture(true);
-      return;
-    }
-    if (!this.context || !this.activeTabId) return;
-    const { page } = this.requireTab();
-    await this.startCast(page);
-    await this.sendStillPicture(page);
-    if (!this.titleTimer) {
-      // A page can change its title without any event. Look for that while somebody watches.
-      this.titleTimer = setInterval(() => {
-        for (const [id, tab] of this.tabs) void this.readTitle(id, tab);
-      }, 2_000);
-      this.titleTimer.unref();
     }
   }
 
   /** Nobody is looking any more. The browser keeps running. */
   async unwatch(): Promise<void> {
     this.watching = false;
-    if (this.titleTimer) clearInterval(this.titleTimer);
-    this.titleTimer = null;
     this.stopCapture();
-    await this.stopCast();
   }
 
-  /** With the real window: look at the display so many times a second and send a picture when it changed. */
+  /** Look at the display so many times a second and send a picture when it changed. */
   private startCapture(): void {
     if (this.captureTimer) return;
     this.captureTimer = setInterval(() => void this.sendDisplayPicture(false), Math.round(1000 / this.options.config.maxFps));
@@ -725,81 +599,7 @@ export class BrowserManager {
     }
   }
 
-  private async startCast(page: Page): Promise<void> {
-    if (this.cast?.page === page) return;
-    await this.stopCast();
-    const context = this.requireContext();
-    const { config } = this.options;
-    const session = await context.newCDPSession(page);
-    const cast: Cast = { page, session };
-    this.cast = cast;
-    session.on("Page.screencastFrame", (frame: { data: string; sessionId: number }) => {
-      void session.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => undefined);
-      if (this.cast === cast) this.offerFrame(frame.data);
-    });
-    await session.send("Page.startScreencast", {
-      format: "jpeg",
-      quality: config.jpegQuality,
-      maxWidth: config.viewportWidth,
-      maxHeight: config.viewportHeight,
-      everyNthFrame: 1,
-    });
-  }
-
-  private async stopCast(): Promise<void> {
-    const cast = this.cast;
-    this.cast = null;
-    this.pendingFrame = null;
-    if (this.frameTimer) clearTimeout(this.frameTimer);
-    this.frameTimer = null;
-    if (!cast) return;
-    await cast.session.send("Page.stopScreencast").catch(() => undefined);
-    await cast.session.detach().catch(() => undefined);
-  }
-
-  /**
-   * The browser only sends a picture when the page changes. A new viewer needs one right away.
-   *
-   * A tab that has just come to the front, or is still loading, sometimes cannot be pictured yet. Then it is tried
-   * again. A picture that does not come is no problem of the browser, so the viewer is not shown an error for it:
-   * the next change of the page brings a picture anyway.
-   */
-  private async sendStillPicture(page: Page): Promise<void> {
-    for (let attempt = 1; attempt <= STILL_PICTURE_TRIES; attempt += 1) {
-      if (this.cast?.page !== page) return;
-      try {
-        const picture = await page.screenshot({ type: "jpeg", quality: this.options.config.jpegQuality, timeout: STEP_TIMEOUT_MS });
-        if (this.cast?.page === page) this.sendFrame(picture.toString("base64"));
-        return;
-      } catch (error) {
-        if (attempt === STILL_PICTURE_TRIES) this.log("info", "no still picture of a tab", { error: plainError(error) });
-        else await new Promise((resolve) => setTimeout(resolve, STILL_PICTURE_GAP_MS));
-      }
-    }
-  }
-
-  /** Hold pictures back so that no more than `maxFps` leave per second. The newest one always wins. */
-  private offerFrame(data: string): void {
-    const gap = 1000 / this.options.config.maxFps;
-    const wait = this.lastFrameAt + gap - this.now();
-    if (wait <= 0 && !this.frameTimer) {
-      this.sendFrame(data);
-      return;
-    }
-    this.pendingFrame = data;
-    if (!this.frameTimer) {
-      this.frameTimer = setTimeout(() => {
-        this.frameTimer = null;
-        const pending = this.pendingFrame;
-        this.pendingFrame = null;
-        if (pending) this.sendFrame(pending);
-      }, Math.max(0, wait));
-    }
-  }
-
   private sendFrame(data: string): void {
-    const tabId = this.display ? "window" : this.activeTabId;
-    if (!tabId) return;
     const { config } = this.options;
     this.lastFrameAt = this.now();
     this.framesSent += 1;
@@ -807,7 +607,6 @@ export class BrowserManager {
     const frame: FrameEvent = {
       type: "frame",
       seq: ++this.seq,
-      tabId,
       width: config.viewportWidth,
       height: config.viewportHeight,
       data,
