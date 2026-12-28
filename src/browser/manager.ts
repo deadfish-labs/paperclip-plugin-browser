@@ -518,11 +518,34 @@ export class BrowserManager {
         await page.keyboard.press(step.key);
         break;
       case "scroll": {
-        // With the wheel over the middle of the page, as a person would: that also moves a list that scrolls inside
-        // its own box, which `window.scrollBy` does not.
-        const middle = await page.evaluate(() => ({ x: Math.floor(window.innerWidth / 2), y: Math.floor(window.innerHeight / 2) }));
-        await page.mouse.move(middle.x, middle.y);
-        await page.mouse.wheel(0, step.by);
+        // What scrolls is what a wheel over the middle of the page would move: the page, or a list that scrolls inside
+        // its own box. It is moved by the page's own means and not with the wheel: a tab behind the one in front is
+        // not drawn, and a wheel turn there takes effect late or not at all.
+        await page.evaluate(
+          (by) =>
+            new Promise<void>((done) => {
+              const scrolls = (box: Element) => {
+                const style = getComputedStyle(box);
+                return /(auto|scroll)/.test(style.overflowY) && box.scrollHeight > box.clientHeight;
+              };
+              const whole = document.scrollingElement ?? document.documentElement;
+              let box: Element | null = document.elementFromPoint(Math.floor(innerWidth / 2), Math.floor(innerHeight / 2));
+              while (box && box !== document.body && box !== document.documentElement && !scrolls(box)) box = box.parentElement;
+              const target = box && box !== document.body && box !== document.documentElement ? box : whole;
+              // The page hears of a scroll a moment later. Wait for that, so that what it does then is in the next reading.
+              const told: EventTarget = target === whole ? document : target;
+              const before = target.scrollTop;
+              const finish = () => {
+                told.removeEventListener("scroll", finish);
+                done();
+              };
+              told.addEventListener("scroll", finish);
+              target.scrollBy({ top: by, behavior: "instant" });
+              if (target.scrollTop === before) finish();
+              else setTimeout(finish, 1_000);
+            }),
+          step.by,
+        );
         break;
       }
       case "back":

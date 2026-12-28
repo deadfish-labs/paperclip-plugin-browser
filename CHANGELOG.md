@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- An agent's `scroll` takes effect at once in a tab that is not in front. It used the wheel, and a tab behind the front one is not drawn, so the wheel took effect late there.
+
 ## 0.6.1
 
 - Tabs that are not in front run at full speed. The browser is started with the three flags that keep it from slowing such tabs down, as a test library would start it. Without them an agent's scroll or click in its tab behind yours could come too late.
