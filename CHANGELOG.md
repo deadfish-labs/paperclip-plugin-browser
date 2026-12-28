@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- **The real browser window.** A new setting, "Show the real browser window": Chromium runs with a window on a display that exists only in memory, and the Browser page shows that whole display, with Chromium's own tabs, address bar and menus. Off by default. Needs Linux and the programs Xvfb, xdotool and xclip.
+- With the real window, an agent's tab opens behind the tab that is in front, in the same window.
+- Each run of an agent now has its own tab. Before, two runs of the same agent at the same time shared one.
+- A browser that a person stopped stays stopped: the agents' tools say so instead of starting it again.
+- Two tool calls at the moment the browser starts no longer start two browsers on one profile.
+- `open` is now declared as an action that can change things. `scroll` also moves a list that scrolls inside its own box. A number sent as text is accepted. A page that does not load leaves no empty tab behind. The tab list shows the address of somebody else's tab without what follows a "?".
+- A window that a site opens from an agent's tab comes to the front when a person is working in that tab.
+- New dependency: `sharp`, which makes the pictures of the display.
+
 ## 0.2.1
 
 - A still picture that could not be taken after a tab switch is tried again, and is no longer shown as an error of the browser.

@@ -4,10 +4,11 @@ import { createPluginBundlerPresets } from "@paperclipai/plugin-sdk/bundlers";
 const presets = createPluginBundlerPresets({ uiEntry: "src/ui/index.tsx" });
 const watch = process.argv.includes("--watch");
 
-// Playwright loads its own files at run time, so it stays a normal dependency in node_modules.
+// Playwright loads its own files at run time, and the picture library has a part that is built for each kind of machine.
+// Both stay normal dependencies in node_modules.
 const worker = {
   ...presets.esbuild.worker,
-  external: [...(presets.esbuild.worker.external ?? []), "playwright-core"],
+  external: [...(presets.esbuild.worker.external ?? []), "playwright-core", "sharp"],
 };
 
 const contexts = await Promise.all([

@@ -29,6 +29,8 @@ export interface BrowserState {
   activeTabId: string | null;
   viewport: Viewport;
   headless: boolean;
+  /** True when the picture is the browser's real window, with its own tabs and address bar. The page then draws none of its own. */
+  window: boolean;
   /** The operating system of the machine the browser runs on, as Node names it. */
   platform: string;
   /** The last thing that went wrong, in plain words, or null. */

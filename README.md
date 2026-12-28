@@ -12,6 +12,7 @@ Agents can use the same browser through five tools, and you watch them work in i
 - A **Browser** entry in the left menu. In Paperclip's newer sidebar it sits under Inbox. In the classic sidebar it sits with the other plugin entries.
 - A **Browser** button in the top bar, only while no sidebar shows the entry: on a narrow screen with the sidebar closed, for example.
 - One Chromium per company, each with its own profile folder.
+- Optionally the browser's **real window**: Chromium's own tabs, address bar and menus on the page, in place of the drawn tab row. See [The real browser window](#the-real-browser-window).
 - Five **tools for agents**: open a page, read it, act on it, list the tabs, close a tab. Only the agents you pick get them.
 - A settings form: profile folder, page size, picture quality, pictures per second, with or without a window.
 
@@ -113,23 +114,39 @@ How it behaves:
 | Setting | Default | What it does |
 |---|---|---|
 | Profile folder | `~/.paperclip-plugin-browser/profiles` | Where logins are kept. One sub-folder per company. |
-| Run without a window | on | Off gives a normal window, which on a Linux server needs a virtual display. |
-| Page width, page height | 1280 × 800 | The size of the page in the remote browser. |
+| Show the real browser window | off | On: the page shows Chromium's own window. See below. |
+| Run without a window | on | Off gives a normal window, which on a Linux server needs a virtual display. Does not count while "Show the real browser window" is on. |
+| Page width, page height | 1280 × 800 | The size of the page in the remote browser. With the real window: the size of the window. |
 | Picture quality | 60 | 10 to 95. Lower is faster and blurrier. |
 | Most pictures per second | 10 | 1 to 30. |
 | Start address | blank page | The page a new browser opens first. |
 | Browser program | Playwright's Chromium | Full path of another Chromium to use. |
 | Chromium's own sandbox | on | Leave it on. |
 
-### With a normal window on a server
+### The real browser window
 
-Some sign-in pages accept a normal browser window more readily than a browser without one. On a Linux server a window needs a virtual display:
+By default the page shows one tab of a browser that has no window, and draws its own row of tabs and its own address bar. With **Show the real browser window** switched on, Chromium runs with a real window and the page shows all of it: Chromium's own tabs, address bar, menus, and the windows that sites open.
+
+It needs Linux and three programs on the Paperclip machine. On Debian, as root:
 
 ```bash
-apt-get install -y xvfb
+apt-get install -y --no-install-recommends xvfb xdotool xclip
 ```
 
-Start Paperclip with a display (for example `xvfb-run -a` in front of its start command, or a separate `Xvfb :99` service and `DISPLAY=:99` in Paperclip's environment), then switch **Run without a window** off. This was not tested by the authors.
+Then switch the setting on, and stop and start the browser.
+
+- **Where the window is.** On a display that exists only in memory (`Xvfb`), which the plugin starts and stops together with the browser. Nothing needs a screen, and Paperclip needs no `DISPLAY`.
+- **Your mouse and keys** go to that display as if they came from a real mouse and keyboard, so they also work in the address bar and in menus.
+- **Paste** from your own computer works: the text is put on the display's clipboard and pasted there.
+- **Letters that are not on a US keyboard** (ã, ü, €) are typed a little slower. An emoji goes through the display's clipboard.
+- **Agents** keep their tools. An agent's tab opens behind the tab that is in front, in the same window, and you see it in Chromium's tab row. A window that an agent's page opens by itself can still come to the front: the browser decides that.
+- **The pointer of the display** is not in the picture. Your own pointer shows where you are.
+- **Double clicks** depend on both clicks reaching the machine quickly. Over a slow connection use Enter or the page's own buttons.
+- **Who can see the display.** It has its own key, kept in a folder only Paperclip's user can read. Without the key no other program on the machine can watch the display or type into it.
+
+### With a normal window, the older way
+
+"Run without a window" switched off, without "Show the real browser window", gives a normal window that the page still shows one tab of. On a Linux server that needs a display you set up yourself (`xvfb-run -a` in front of Paperclip's start command, or `DISPLAY` in its environment). This was not tested by the authors on a server. The real browser window above needs none of it.
 
 ## How it works
 
@@ -143,6 +160,7 @@ your browser ── asks "anything new?" ──▶ Paperclip ──▶ plugin wo
 - **Your input.** Clicks, the wheel and keys travel as plugin actions and are replayed in Chromium, in order.
 - **Nobody watching.** When no page has asked for twenty seconds, the worker stops making pictures. The browser keeps running.
 - **The menu entry.** Paperclip's classic sidebar has a place for plugin entries. The newer sidebar of Paperclip 2026.1221.0 has none. There the plugin looks for the Inbox row in the page and puts its own row under it, and puts it back when Paperclip draws the sidebar again. If a later Paperclip builds that sidebar differently and the row is not found, nothing breaks: the button in the top bar shows instead.
+- **The real window.** With that setting on, Chromium draws on an X display in memory. Xvfb keeps the display's picture in a file; the worker looks at the file several times a second and sends a JPEG when it changed. Your input is given to the display with `xdotool`.
 - **Why not a push channel.** Paperclip's plugin kit has one (`ctx.streams`, `usePluginStream`), but Paperclip 2026.1221.0 never switches it on: its address answers 501. When Paperclip does switch it on, the picture can move to it.
 
 ## Security
@@ -227,6 +245,7 @@ Layout:
 | `src/manifest.ts` | What the plugin tells Paperclip about itself, and the settings form |
 | `src/worker.ts` | The plugin's server half: one browser per company, the actions the page calls |
 | `src/browser/manager.ts` | Chromium: start, stop, tabs, the live picture, replaying input |
+| `src/browser/display.ts` | The display in memory for the real window: its picture, and the pointer and keys given to it |
 | `src/hub.ts` | Holds the newest picture and answers viewers that ask for news |
 | `src/tools.ts` | The agents' tools: their texts, whose tab is whose, how a long page is cut into pieces |
 | `src/config.ts` | Settings, their limits, and which addresses the address bar accepts |

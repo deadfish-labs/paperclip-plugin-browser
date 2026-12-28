@@ -1,4 +1,5 @@
 import { definePlugin, runWorker, type PluginContext } from "@paperclipai/plugin-sdk";
+import { missingPrograms } from "./browser/display.js";
 import { BrowserManager, plainError } from "./browser/manager.js";
 import { configProblems, profileDirFor, resolveConfig, type BrowserConfig } from "./config.js";
 import { ACTION_KEYS, DATA_KEYS, POLL_WAIT_MS, WATCH_TIMEOUT_MS } from "./constants.js";
@@ -14,7 +15,12 @@ interface Entry {
   tools: ToolMemory;
   /** When a viewer last asked for news. 0 = nobody is watching. */
   lastWatchAt: number;
+  /** A person pressed Stop. The agents' tools then leave the browser stopped until a person starts it again. */
+  heldStopped: boolean;
 }
+
+/** Starts that are on their way, one per company. A second caller waits for the first one instead of starting a second browser on the same profile. */
+const starts = new Map<string, Promise<Entry>>();
 
 /** One browser per company. A company's browser is made the first time somebody asks for it. */
 const browsers = new Map<string, Entry>();
@@ -50,17 +56,28 @@ async function makeManager(ctx: PluginContext, companyId: string, hub: LiveHub):
 
 /** The company's browser, started if it was stopped. Settings are read when the browser starts, so a stopped browser picks up changed settings. */
 async function runningEntry(ctx: PluginContext, companyId: string): Promise<Entry> {
-  const entry = await entryFor(ctx, companyId);
-  if (!entry.manager.running) Object.assign(entry, await makeManager(ctx, companyId, entry.hub));
-  await entry.manager.start();
-  return entry;
+  const onItsWay = starts.get(companyId);
+  if (onItsWay) return onItsWay;
+  const start = (async () => {
+    const entry = await entryFor(ctx, companyId);
+    // A browser that is still starting counts as there: replacing it would start a second one on the same profile.
+    if (!entry.manager.alive) Object.assign(entry, await makeManager(ctx, companyId, entry.hub));
+    await entry.manager.start();
+    return entry;
+  })();
+  starts.set(companyId, start);
+  try {
+    return await start;
+  } finally {
+    if (starts.get(companyId) === start) starts.delete(companyId);
+  }
 }
 
 async function entryFor(ctx: PluginContext, companyId: string): Promise<Entry> {
   const existing = browsers.get(companyId);
   if (existing) return existing;
   const hub = new LiveHub();
-  const entry: Entry = { ...(await makeManager(ctx, companyId, hub)), hub, lastWatchAt: 0 };
+  const entry: Entry = { ...(await makeManager(ctx, companyId, hub)), hub, lastWatchAt: 0, heldStopped: false };
   browsers.set(companyId, entry);
   return entry;
 }
@@ -72,7 +89,8 @@ function stoppedState(config: BrowserConfig): BrowserState {
     tabs: [],
     activeTabId: null,
     viewport: { width: config.viewportWidth, height: config.viewportHeight },
-    headless: config.headless,
+    headless: config.window ? false : config.headless,
+    window: config.window,
     platform: process.platform,
     error: null,
     stats: { framesSent: 0, bytesSent: 0, startedAt: null },
@@ -130,6 +148,7 @@ const plugin = definePlugin({
 
     ctx.actions.register(ACTION_KEYS.start, async (params) => {
       const entry = await runningEntry(ctx, companyOf(params));
+      entry.heldStopped = false;
       entry.lastWatchAt = Date.now();
       await entry.manager.watch();
       return entry.manager.state();
@@ -138,6 +157,7 @@ const plugin = definePlugin({
     ctx.actions.register(ACTION_KEYS.stop, async (params) => {
       const entry = browsers.get(companyOf(params));
       if (!entry) return { ok: true };
+      entry.heldStopped = true;
       await entry.manager.stop();
       return entry.manager.state();
     });
@@ -198,13 +218,16 @@ const plugin = definePlugin({
     // The agents' tools. An agent that needs the browser gets it started; nobody has to press Start first.
     for (const tool of TOOLS) {
       ctx.connectors.register(APP_SLUG, tool.name, async (params, run) => {
+        if (browsers.get(run.companyId)?.heldStopped) {
+          return { content: "Problem: a person stopped the browser. It stays stopped until a person presses Start on the Browser page." };
+        }
         let entry: Entry;
         try {
           entry = await runningEntry(ctx, run.companyId);
         } catch (error) {
           return { content: `Problem: the browser could not start. ${plainError(error)}` };
         }
-        return { content: await runTool(tool.name, params, run.agentId, entry.manager, entry.tools) };
+        return { content: await runTool(tool.name, params, { agentId: run.agentId, runId: run.runId }, entry.manager, entry.tools) };
       });
     }
 
@@ -225,6 +248,10 @@ const plugin = definePlugin({
   async onValidateConfig(config) {
     const errors = configProblems(config);
     const warnings: string[] = [];
+    if (config.window === true) {
+      if (process.platform !== "linux") errors.push("The real browser window works on Linux only.");
+      else if (missingPrograms().length > 0) errors.push(`The real browser window needs these programs on the machine: ${missingPrograms().join(", ")}. On Debian: apt-get install xvfb xdotool xclip.`);
+    }
     if (config.sandbox === false) warnings.push("Chromium's own sandbox is off. A web page that breaks out of the browser can then reach this machine.");
     return { ok: errors.length === 0, errors, warnings };
   },

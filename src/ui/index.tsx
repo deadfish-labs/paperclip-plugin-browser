@@ -406,6 +406,8 @@ function BrowserScreen({ companyId }: { companyId: string }) {
 
   const running = Boolean(state?.running);
   const live = running && hasPicture;
+  /** The picture is the browser's real window: it has its own tabs and address bar, so the page draws none. */
+  const windowed = Boolean(state?.window);
 
   function onMouseDown(event: ReactMouseEvent) {
     if (!live) return;
@@ -516,7 +518,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const stats: string[] = [];
   stats.push(connected ? "Connected" : "Connecting…");
   if (state) stats.push(`${state.viewport.width} × ${state.viewport.height}`);
-  if (state) stats.push(state.headless ? "no window on the machine" : "window on the machine");
+  if (state) stats.push(state.window ? "the browser's own window" : state.headless ? "no window on the machine" : "window on the machine");
   if (live) {
     stats.push(`${numbers.fps} pictures a second`);
     if (numbers.frameKb > 0) stats.push(`${numbers.frameKb} KB each`);
@@ -535,32 +537,37 @@ function BrowserScreen({ companyId }: { companyId: string }) {
             {busy === "start" || state?.starting ? "Starting…" : "Start browser"}
           </button>
         )}
-        <button type="button" title="Back" aria-label="Back" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "back" }))}>
-          ←
-        </button>
-        <button type="button" title="Forward" aria-label="Forward" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "forward" }))}>
-          →
-        </button>
-        <button type="button" title="Reload" aria-label="Reload" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "reload" }))}>
-          ⟳
-        </button>
-        <form onSubmit={onSubmitAddress} style={{ ...rowStyle, flex: 1 }}>
-          <input
-            aria-label="Address"
-            placeholder={running ? "Type an address and press Enter" : "Start the browser first"}
-            style={disabled(inputStyle, !running)}
-            disabled={!running}
-            value={address}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => setAddress(event.target.value)}
-            onFocus={() => setEditingAddress(true)}
-            onBlur={() => setEditingAddress(false)}
-          />
-        </form>
+        {windowed ? <span style={{ ...mutedStyle, flex: 1 }}>This is the browser's own window. Use its tabs and its address bar.</span> : null}
+        {windowed ? null : (
+          <>
+            <button type="button" title="Back" aria-label="Back" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "back" }))}>
+              ←
+            </button>
+            <button type="button" title="Forward" aria-label="Forward" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "forward" }))}>
+              →
+            </button>
+            <button type="button" title="Reload" aria-label="Reload" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "reload" }))}>
+              ⟳
+            </button>
+            <form onSubmit={onSubmitAddress} style={{ ...rowStyle, flex: 1 }}>
+              <input
+                aria-label="Address"
+                placeholder={running ? "Type an address and press Enter" : "Start the browser first"}
+                style={disabled(inputStyle, !running)}
+                disabled={!running}
+                value={address}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => setAddress(event.target.value)}
+                onFocus={() => setEditingAddress(true)}
+                onBlur={() => setEditingAddress(false)}
+              />
+            </form>
+          </>
+        )}
       </div>
 
-      <div style={{ ...rowStyle, overflowX: "auto", paddingBottom: "2px" }} role="tablist" aria-label="Tabs">
+      <div style={{ ...rowStyle, overflowX: "auto", paddingBottom: "2px", display: windowed ? "none" : "flex" }} role="tablist" aria-label="Tabs">
         {(state?.tabs ?? []).map((tab) => (
           <TabChip
             key={tab.id}
