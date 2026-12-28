@@ -136,8 +136,18 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
   });
 
   it("sends a new picture when the window changes, and none while it stands still", async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    const still = frames().length;
+    // A browser that has just started still draws for a moment: its own bars, the page's icon. Wait until it stands still.
+    let still = frames().length;
+    await until(
+      async () => {
+        const before = frames().length;
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        still = frames().length;
+        return still === before;
+      },
+      "the window to stand still",
+      30_000,
+    );
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(frames().length - still).toBeLessThanOrEqual(1);
     await page(firstTab).evaluate(() => {
