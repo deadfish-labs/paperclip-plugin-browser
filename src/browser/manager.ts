@@ -205,6 +205,11 @@ export class BrowserManager {
         "--password-store=basic",
         "--window-position=0,0",
         `--window-size=${config.viewportWidth},${config.viewportHeight}`,
+        // An agent's tab is behind the tab in front. A browser slows such a tab down and stops drawing it, and then a
+        // scroll or a click there may not happen in time. These three keep every tab running at full speed.
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
         ...(config.sandbox ? [] : ["--no-sandbox"]),
       ],
       { env: { ...process.env, ...AGENT_RUN_MARK, ...display.env }, stdio: "ignore" },

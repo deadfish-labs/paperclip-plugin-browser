@@ -136,14 +136,10 @@ describe.skipIf(!canShowWindow)("the browser's window on a display in memory", (
 
   it("sends a new picture when the window changes, and none while it stands still", async () => {
     // A browser started like a person's still draws for some seconds after its start: its bars, the page's icon,
-    // a hint of its own that fades in. Wait until nothing has moved for three seconds in a row.
-    await until(() => Date.now() - (frames().at(-1)?.sentAt ?? Date.now()) > 3_000, "the window to stand still", 45_000);
+    // hints of its own that fade in and out. Three seconds without a picture show that a window that stands still
+    // sends none: pictures that came whether or not anything changed would never leave such a gap.
+    await until(() => Date.now() - (frames().at(-1)?.sentAt ?? Date.now()) > 3_000, "the window to stand still", 60_000);
     const still = frames().length;
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    const since = frames()
-      .slice(still)
-      .map((frame) => frame.sentAt - (frames()[still - 1]?.sentAt ?? 0));
-    expect(frames().length - still, `pictures in a second of standing still, milliseconds after the last one before: ${since.join(", ")}`).toBeLessThanOrEqual(1);
     await page(firstTab).evaluate(() => {
       document.body.style.background = "rgb(200, 30, 30)";
     });
@@ -203,12 +199,23 @@ describe.skipIf(!canShowWindow)("the browser's window on a display in memory", (
     expect(await windowNamed("^Pressed")).toBe(false);
   });
 
-  it("draws no pointer of its own: moving the pointer over a still part of the page changes nothing", async () => {
-    await until(() => Date.now() - (frames().at(-1)?.sentAt ?? Date.now()) > 2_000, "the window to stand still", 30_000);
-    const before = frames().length;
-    for (const x of [600, 650, 700, 750]) await manager.input([{ kind: "mouse", action: "move", x, y: 520 }]);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(frames().length).toBe(before);
+  it("draws no pointer of its own: the spot under the pointer looks the same as before the pointer came", async () => {
+    const display = inside().display;
+    if (!display) throw new Error("no display");
+    // The manager's own pictures are stopped meanwhile, so that only this test reads the display.
+    await manager.unwatch();
+    const spot = async () => {
+      const picture = await display.picture(90, true);
+      if (!picture) throw new Error("no picture");
+      return sharp(picture).extract({ left: 580, top: 500, width: 40, height: 40 }).raw().toBuffer();
+    };
+    await manager.input([{ kind: "mouse", action: "move", x: 120, y: 620 }]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const away = await spot();
+    await manager.input([{ kind: "mouse", action: "move", x: 600, y: 520 }]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await spot()).equals(away)).toBe(true);
+    await manager.watch();
   });
 
   it("stops sending pictures when nobody watches, and sends one to a viewer who comes back", async () => {

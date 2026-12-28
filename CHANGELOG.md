@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Tabs that are not in front run at full speed. The browser is started with the three flags that keep it from slowing such tabs down, as a test library would start it. Without them an agent's scroll or click in its tab behind yours could come too late.
+
 ## 0.6.0
 
 - **The real window is the only view.** The drawn view is gone: the page's own row of tabs, its address bar, its Back, Forward and Reload, and the browser without a window behind them. Use Chromium's own tabs and address bar.
