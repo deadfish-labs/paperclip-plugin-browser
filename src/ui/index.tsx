@@ -23,7 +23,7 @@ import { toPagePoint } from "../geometry.js";
 import { keyToInput, textToInput } from "../keys.js";
 import type { BrowserState, MouseButton } from "../protocol.js";
 import { LiveMeter, useInputSender, useLivePoll, type LiveNumbers } from "./live.js";
-import { announceMenuEntry, createMenuMount, isMenuEntryShown, placeMenuMount, subscribeMenuEntry } from "./menu.js";
+import { announceMenuEntry, createMenuMount, hideHostBackRow, isMenuEntryShown, placeMenuMount, subscribeMenuEntry } from "./menu.js";
 
 // ---------------------------------------------------------------------------
 // Looks. Colours come from Paperclip's own theme, so the page follows light and dark mode.
@@ -307,6 +307,17 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const [numbers, setNumbers] = useState<LiveNumbers>({ fps: 0, frameKb: 0, inputDelayMs: null });
 
   const pageRef = useRef<HTMLDivElement>(null);
+  // The picture is the browser's real window, with its own tabs and address bar. Paperclip's "Back" link above the
+  // page only takes room from it, so it is hidden while this page is open.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    const putBack = hideHostBackRow(page);
+    window.dispatchEvent(new Event("resize"));
+    return () => {
+      putBack();
+    };
+  }, []);
   const pageHeight = useFillHeight(pageRef);
   const stageRef = useRef<HTMLDivElement>(null);
   /** A hidden text field that holds the keyboard focus. Typed, pasted and composed text arrives in it. */
@@ -498,8 +509,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
             {busy === "start" || state?.starting ? "Starting…" : "Start browser"}
           </button>
         )}
-        {/* The picture is the browser's real window: it has its own tabs and address bar, so the page draws none. */}
-        <span style={{ ...mutedStyle, flex: 1 }}>This is the browser's own window. Use its tabs and its address bar.</span>
       </div>
 
       {problem || state?.error ? (

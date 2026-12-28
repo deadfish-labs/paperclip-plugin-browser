@@ -7,6 +7,7 @@
 - Chromium's headless shell is no longer used: `npx playwright-core install --no-shell chromium` is enough.
 - The tab list for agents no longer says which tab is in front: the browser does not tell.
 - Removed: `npm run measure`, which measured the drawn view.
+- The page shows nothing but the Start or Stop button above the window: its line of text is gone, and Paperclip's own "Back" link above the page is hidden while the Browser page is open.
 - The display no longer draws a pointer of its own. You see only your own computer's pointer, where there were two that moved at different speeds.
 
 ## 0.5.0
