@@ -41,6 +41,8 @@ const MAX_READING_CHARS = 400_000;
 const LOAD_TIMEOUT_MS = 30_000;
 const STEP_TIMEOUT_MS = 10_000;
 const SETTLE_TIMEOUT_MS = 5_000;
+const STILL_PICTURE_TRIES = 3;
+const STILL_PICTURE_GAP_MS = 300;
 
 /**
  * Paperclip gives a program on its own machine free use of its API, unless the program carries one of the marks of an
@@ -507,13 +509,24 @@ export class BrowserManager {
     await cast.session.detach().catch(() => undefined);
   }
 
-  /** The browser only sends a picture when the page changes. A new viewer needs one right away. */
+  /**
+   * The browser only sends a picture when the page changes. A new viewer needs one right away.
+   *
+   * A tab that has just come to the front, or is still loading, sometimes cannot be pictured yet. Then it is tried
+   * again. A picture that does not come is no problem of the browser, so the viewer is not shown an error for it:
+   * the next change of the page brings a picture anyway.
+   */
   private async sendStillPicture(page: Page): Promise<void> {
-    try {
-      const picture = await page.screenshot({ type: "jpeg", quality: this.options.config.jpegQuality });
-      if (this.cast?.page === page) this.sendFrame(picture.toString("base64"));
-    } catch (error) {
-      this.remember(error);
+    for (let attempt = 1; attempt <= STILL_PICTURE_TRIES; attempt += 1) {
+      if (this.cast?.page !== page) return;
+      try {
+        const picture = await page.screenshot({ type: "jpeg", quality: this.options.config.jpegQuality, timeout: STEP_TIMEOUT_MS });
+        if (this.cast?.page === page) this.sendFrame(picture.toString("base64"));
+        return;
+      } catch (error) {
+        if (attempt === STILL_PICTURE_TRIES) this.log("info", "no still picture of a tab", { error: plainError(error) });
+        else await new Promise((resolve) => setTimeout(resolve, STILL_PICTURE_GAP_MS));
+      }
     }
   }
 

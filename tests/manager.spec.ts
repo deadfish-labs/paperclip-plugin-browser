@@ -172,6 +172,35 @@ describe.skipIf(!hasChromium)("BrowserManager with a real Chromium", () => {
     expect(manager.state().tabs[0]!.url).toBe("about:blank");
   });
 
+  it("tries a still picture again, and shows no error to the viewer when none comes", async () => {
+    type Pictured = { screenshot: (...args: unknown[]) => Promise<Buffer> };
+    const id = manager.state().activeTabId ?? "";
+    const page = (manager as unknown as { tabs: Map<string, Pictured> }).tabs.get(id);
+    if (!page) throw new Error("no active tab");
+    const real = page.screenshot.bind(page);
+    const refuse = () => Promise.reject(new Error("page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot"));
+    try {
+      // The first try fails, the second one works: the viewer gets the picture.
+      let calls = 0;
+      page.screenshot = (...args) => ((calls += 1) === 1 ? refuse() : real(...args));
+      const before = frames().length;
+      await manager.activateTab(id);
+      await until(() => calls >= 2 && frames().length > before, "the picture of the second try");
+      expect(manager.state().error).toBeNull();
+
+      // No try works: still no error on the viewer's page.
+      calls = 0;
+      page.screenshot = () => ((calls += 1), refuse());
+      await manager.activateTab(id);
+      await until(() => calls >= 3, "three tries");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(calls).toBe(3);
+      expect(manager.state().error).toBeNull();
+    } finally {
+      page.screenshot = real;
+    }
+  });
+
   it("stops sending pictures when nobody watches", async () => {
     await manager.unwatch();
     await manager.navigate(address);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- A still picture that could not be taken after a tab switch is tried again, and is no longer shown as an error of the browser.
+
 ## 0.2.0
 
 - Tools for agents: `open`, `read`, `act`, `tabs`, `close`. Nobody gets them by installing the plugin; they are given to chosen agents under Connectors.
