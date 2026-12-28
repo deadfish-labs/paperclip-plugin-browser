@@ -1,12 +1,12 @@
-# Browser for Paperclip
+# Paperclip Browser
 
 A [Paperclip](https://paperclip.ing) plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.
 
 Open **Browser** in Paperclip and you see the page the browser is on. You can click, type, scroll, open tabs and close them, as if the browser were on your own computer. The browser keeps its profile between starts, so a site you signed in to stays signed in.
 
-**Status: step 1.** The live view works. Tools for agents, and rules for who may use the browser, are not built yet. See [What is not built yet](#what-is-not-built-yet).
+Agents can use the same browser through five tools, and you watch them work in it. See [Agents](#agents) and [What is not built yet](#what-is-not-built-yet).
 
-## What you get
+## Features
 
 - A **Browser** page per company, at `/<company>/browser`.
 - A **Browser** entry in the left menu. In Paperclip's newer sidebar it sits under Inbox. In the classic sidebar it sits with the other plugin entries.
@@ -22,17 +22,17 @@ Open **Browser** in Paperclip and you see the page the browser is on. You can cl
 - The plugin folder on the same machine as the Paperclip server. Paperclip loads local plugins straight from that folder.
 - Chromium and its system packages on that machine (below).
 
-## Install
+## Installation
 
-### 1. Get the plugin and build it
+### 1. Download the plugin
 
 ```bash
-git clone <this repository> paperclip-plugin-browser
+git clone https://github.com/deadfish-labs/paperclip-plugin-browser.git
 cd paperclip-plugin-browser
 npm install
 ```
 
-`npm install` also builds the plugin into `dist/`. Keep the folder in place afterwards: Paperclip reads the plugin from it.
+`npm install` also builds the plugin into `dist/`. Keep this folder in place after installing. Paperclip reads the plugin from it.
 
 ### 2. Install Chromium
 
@@ -52,17 +52,23 @@ On another system, `npx playwright-core install-deps chromium` (as root) install
 
 ### 3. Install the plugin in Paperclip
 
-In the web app: **Settings → System plugins**, install a local plugin, and enter the full path of the folder.
+**From the web app:** open **Settings → System plugins**, choose to install a local plugin, and enter the absolute path of the folder from step 1.
 
-Or from a terminal, signed in as an instance admin:
+**From the terminal:** sign in to the Paperclip CLI as an instance admin, then install from the local path:
 
 ```bash
-npx paperclipai plugin install /full/path/to/paperclip-plugin-browser --local
+npx paperclipai auth login --api-base <your Paperclip URL>
+npx paperclipai plugin install /absolute/path/to/paperclip-plugin-browser --local
+npx paperclipai plugin list
 ```
 
-Reload any open Paperclip tab afterwards.
+The plugin should appear as **Browser** with status `ready`.
 
-## Use
+### 4. Reload the browser
+
+Reload any open Paperclip tab. **Browser** is then in the left menu.
+
+## Using the plugin
 
 1. Open **Browser** in the left menu.
 2. Press **Start browser**.
@@ -183,6 +189,24 @@ A still page sends nothing. Inside Paperclip, on the same machine, the page show
 - **Two people at once.** Both see the same picture and share one pointer.
 - **Phones.** The page works with a mouse and a keyboard. Touch was not tested.
 
+## Installing with an AI assistant
+
+> **Note:** You can ask an AI coding agent with terminal access to do the setup for you. It needs root for Chromium's system packages and must run commands as a Paperclip instance admin. Example prompt:
+>
+> ```text
+> Install the Paperclip plugin from https://github.com/deadfish-labs/paperclip-plugin-browser on this machine:
+> 1. Clone it to a permanent folder and run `npm install` there.
+> 2. As the user that runs Paperclip, run `npx playwright-core install chromium` in that folder.
+>    As root, run `npx playwright-core install-deps chromium`.
+> 3. Install it as a local plugin with `npx paperclipai plugin install <absolute path> --local`,
+>    then confirm with `npx paperclipai plugin list` that "Browser" is ready.
+> If a command fails because I am not signed in, ask me to run
+> `npx paperclipai auth login --api-base <my Paperclip URL>` first. Do not change any other settings,
+> and do not give the browser's tools to any agent: I will pick the agents myself.
+> ```
+>
+> Review the commands it runs. Installing a plugin requires instance admin rights.
+
 ## Development
 
 ```bash
@@ -209,6 +233,6 @@ Layout:
 | `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
 | `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar |
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE).

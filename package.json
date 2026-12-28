@@ -4,6 +4,7 @@
   "description": "Paperclip plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.",
   "type": "module",
   "license": "MIT",
+  "repository": "github:deadfish-labs/paperclip-plugin-browser",
   "keywords": [
     "paperclip",
     "paperclip-plugin",
