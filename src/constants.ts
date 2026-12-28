@@ -1,6 +1,6 @@
 /** The plugin's id in Paperclip. It is also the key in the plugin's API addresses. */
 export const PLUGIN_ID = "paperclip-plugin-browser";
-export const PLUGIN_VERSION = "0.1.1";
+export const PLUGIN_VERSION = "0.2.0";
 
 /** The page is mounted at `/<company prefix>/browser`. */
 export const PAGE_ROUTE = "browser";

@@ -12,6 +12,7 @@ Open **Browser** in Paperclip and you see the page the browser is on. You can cl
 - A **Browser** entry in the left menu. In Paperclip's newer sidebar it sits under Inbox. In the classic sidebar it sits with the other plugin entries.
 - A **Browser** button in the top bar, only while no sidebar shows the entry: on a narrow screen with the sidebar closed, for example.
 - One Chromium per company, each with its own profile folder.
+- Five **tools for agents**: open a page, read it, act on it, list the tabs, close a tab. Only the agents you pick get them.
 - A settings form: profile folder, page size, picture quality, pictures per second, with or without a window.
 
 ## Requirements
@@ -70,6 +71,33 @@ Reload any open Paperclip tab afterwards.
 
 Paste works with your normal paste shortcut: the text comes from your own clipboard.
 
+## Agents
+
+Installing the plugin gives the browser to no agent. To give it to some:
+
+1. Open **Connectors** (Plugins in the left menu) and find **Browser**.
+2. Press **Connect**, leave all five actions on, and pick the agents.
+
+Every agent you pick can use **every login the browser holds**. Pick as few as you can.
+
+| Tool | What it does |
+|---|---|
+| `open` | Opens an address in the agent's own tab and reads the page. Starts the browser if it is stopped. |
+| `read` | Reads a tab again. A long page comes in pieces. |
+| `act` | One of click, type, select, press, scroll, back, forward, reload. Then reads the page again. |
+| `tabs` | Lists the open tabs and says which is the agent's. |
+| `close` | Closes the agent's tab. |
+
+How it behaves:
+
+- **A page is read as text**, not as a picture. Each part that can be used has a short name such as `e12`. The agent clicks and types by that name. The names hold until the page changes.
+- **Each agent has its own tab.** It opens behind the tab you are looking at and never takes your picture away. Click the tab on the Browser page to watch the agent work in it.
+- **Taking over.** For a sign-in, a captcha or a code by phone, the agent is told to ask a person. You open the Browser page, click the agent's tab, do the step, and tell the agent to go on.
+- **The browser starts by itself** when an agent needs it. After a restart of Paperclip the first call starts it again; the logins are still there, the open tabs are not.
+- **No pictures for agents.** Paperclip 2026.1221.0 hands a tool's answer to the model as text only.
+- **Paperclip checks what a tool answers.** When a page holds text that looks like commands to an agent, Paperclip refuses the whole answer (`prompt_injection_blocked`). The agent then cannot read that page.
+- **What it costs.** The five tools are sent to the model at every start of an agent that has them: about 500 tokens. One reading of a page is at most about 6,000 tokens.
+
 ## Settings
 
 **Settings → System plugins → Browser.** Settings are read when the browser starts, so stop and start it after a change.
@@ -117,6 +145,8 @@ Read this before you install the plugin on a machine that matters.
 - **Pages are rendered on the Paperclip machine.** That machine also holds Paperclip's database and keys. Chromium's own sandbox is what stands between a hostile page and the machine, so the plugin starts Chromium with the sandbox on and warns when you switch it off.
 - **No debugging port.** The worker controls Chromium over a pipe. A debugging port has no password and every program on the machine could use it.
 - **The profile folder holds your logins.** It is created with access for its owner only. Keep it out of backups you share and out of any folder agents can read.
+- **An agent with the tools has every login in the browser.** There is no rule per site or per account. The only choice is which agents get the tools.
+- **The browser cannot act as you in Paperclip.** Paperclip gives a program on its own machine free use of its API, unless the program carries the mark of an agent's run. The plugin starts Chromium with such a mark. Without it, an agent could open Paperclip's local address in the browser and do what only you may do. This rests on how Paperclip 2026.1221.0 tells programs apart; check it again after an upgrade of Paperclip (open `http://127.0.0.1:<port>/api/companies` in the browser: it must not list your companies).
 - **The address bar opens web pages only** (`http` and `https`). Local files and browser-internal pages are refused. A page can still link to anything a normal browser can open.
 
 Found a problem? See [SECURITY.md](SECURITY.md).
@@ -141,9 +171,10 @@ A still page sends nothing. Inside Paperclip, on the same machine, the page show
 
 ## What is not built yet
 
-- **Tools for agents.** Agents cannot use this browser yet.
-- **Who may use it.** Everyone who can open the page can.
-- **Files.** No upload and no download.
+- **Who may use the page.** Everyone who can open Paperclip can.
+- **Pictures for agents.** An agent reads a page as text and cannot look at it.
+- **Rules per site.** An agent with the tools can open any web page and use any login in the browser.
+- **Files.** No upload and no download, for people or for agents.
 - **Copy out of the remote browser.** Paste into it works; copy from it does not.
 - **Pop-up boxes** (`alert`, `confirm`). They are dismissed without being shown.
 - **Tabs after a restart.** Logins are kept, open tabs are not. A restart of Paperclip, or of the plugin, stops the browser until somebody presses Start again.
@@ -171,6 +202,7 @@ Layout:
 | `src/worker.ts` | The plugin's server half: one browser per company, the actions the page calls |
 | `src/browser/manager.ts` | Chromium: start, stop, tabs, the live picture, replaying input |
 | `src/hub.ts` | Holds the newest picture and answers viewers that ask for news |
+| `src/tools.ts` | The agents' tools: their texts, whose tab is whose, how a long page is cut into pieces |
 | `src/config.ts` | Settings, their limits, and which addresses the address bar accepts |
 | `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
 | `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar |

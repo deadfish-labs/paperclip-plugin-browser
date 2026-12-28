@@ -1,6 +1,6 @@
 {
   "name": "paperclip-plugin-browser",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Paperclip plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.",
   "type": "module",
   "license": "MIT",
@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@paperclipai/plugin-sdk": "2026.1221.0",
+    "@paperclipai/shared": "2026.1221.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

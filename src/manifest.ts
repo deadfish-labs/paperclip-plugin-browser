@@ -1,5 +1,6 @@
 import type { PaperclipPluginManifestV1 } from "@paperclipai/plugin-sdk";
 import { EXPORT_NAMES, PAGE_ROUTE, PLUGIN_ID, PLUGIN_VERSION, SLOT_IDS } from "./constants.js";
+import { AGENT_INSTRUCTIONS, APP_SLUG, TOOLS } from "./tools.js";
 
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
@@ -10,7 +11,7 @@ const manifest: PaperclipPluginManifestV1 = {
     "Runs a real browser on the Paperclip machine and shows it live inside Paperclip: watch it, click, type, and switch tabs. The browser keeps its logins between starts.",
   author: "deadfish-labs",
   categories: ["ui", "automation"],
-  capabilities: ["ui.sidebar.register", "ui.page.register", "ui.action.register"],
+  capabilities: ["ui.sidebar.register", "ui.page.register", "ui.action.register", "connectors.provide"],
   entrypoints: {
     worker: "./dist/worker.js",
     ui: "./dist/ui",
@@ -85,6 +86,37 @@ const manifest: PaperclipPluginManifestV1 = {
       },
     },
   },
+  // The tools for agents. Installing the plugin gives them to nobody: somebody connects "Browser" under Connectors
+  // and picks the agents. Every agent that gets them can use every login the browser holds.
+  apps: [
+    {
+      schemaVersion: 1,
+      slug: APP_SLUG,
+      name: "Browser",
+      description: "Lets agents use the browser that runs on the Paperclip machine: open pages, read them, click and type. People watch and take over on the Browser page.",
+      categories: ["productivity"],
+      branding: { logoUrl: "/brands/apps/api-key-generic.svg" },
+      urlPatterns: [],
+      agentInstructions: { id: `${PLUGIN_ID}.rules`, version: 1, text: AGENT_INSTRUCTIONS },
+      methods: [
+        {
+          key: "default",
+          label: "Connect",
+          transport: "plugin",
+          auth: "none",
+          ownershipModes: ["customer"],
+          whenToUse: "Give agents the browser of this Paperclip machine.",
+          guidanceMd: "No sign-in is needed here. Pick only the agents that may use the logins the browser holds: every agent with these tools can use all of them.",
+          // Paperclip 2026.1221.0 only stores this. S1 would be a harmless look-up; a browser with logins is not.
+          riskTier: "S3",
+          tools: {
+            kind: "static",
+            list: TOOLS.map((tool) => ({ ...tool })),
+          },
+        },
+      ],
+    },
+  ],
   ui: {
     slots: [
       {

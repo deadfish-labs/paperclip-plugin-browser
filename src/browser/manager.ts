@@ -19,6 +19,36 @@ interface Cast {
   session: CDPSession;
 }
 
+/** A page as a program reads it: its parts as text, each thing that can be used with a short name like `e12`. */
+export interface PageReading {
+  tabId: string;
+  url: string;
+  title: string;
+  text: string;
+}
+
+/** One thing a program does on a page. `ref` is the short name of a part, from the last reading of that page. */
+export type PageStep =
+  | { do: "click"; ref: string }
+  | { do: "type"; ref: string; text: string; enter?: boolean }
+  | { do: "select"; ref: string; value: string }
+  | { do: "press"; key: string }
+  | { do: "scroll"; by: number }
+  | { do: "back" | "forward" | "reload" };
+
+/** No page needs more text than this to be read. It only keeps a broken page from filling the memory. */
+const MAX_READING_CHARS = 400_000;
+const LOAD_TIMEOUT_MS = 30_000;
+const STEP_TIMEOUT_MS = 10_000;
+const SETTLE_TIMEOUT_MS = 5_000;
+
+/**
+ * Paperclip gives a program on its own machine free use of its API, unless the program carries one of the marks of an
+ * agent's run. The browser gets such a mark, so a page in it, or an agent that steers it, cannot act as the owner by
+ * opening Paperclip's local address. (`server/src/middleware/local-agent-process-boundary.ts` in Paperclip 2026.1221.0.)
+ */
+const AGENT_RUN_MARK = { PAPERCLIP_RUN_ID: "paperclip-plugin-browser" };
+
 /**
  * One real Chromium with one profile.
  *
@@ -47,6 +77,10 @@ export class BrowserManager {
   /** Page titles, as last read from each tab. Reading a title asks the page, so it is done in the background. */
   private readonly titles = new Map<string, string>();
   private inputChain: Promise<void> = Promise.resolve();
+  /** Tabs a program works in. They never push themselves in front of what the viewer is looking at. */
+  private readonly background = new Set<string>();
+  /** Above 0 while this class opens a page itself; the caller then decides where that page goes. */
+  private ownOpens = 0;
 
   constructor(private readonly options: ManagerOptions) {}
 
@@ -103,14 +137,15 @@ export class BrowserManager {
         headless: config.headless,
         viewport: { width: config.viewportWidth, height: config.viewportHeight },
         chromiumSandbox: config.sandbox,
+        env: { ...process.env, ...AGENT_RUN_MARK },
         ...(config.executablePath ? { executablePath: config.executablePath } : {}),
       });
       this.context = context;
       this.startedAt = new Date(this.now()).toISOString();
       context.on("page", (page) => {
         const id = this.register(page);
-        // A page that a site opens itself (a sign-in window, a link in a new tab) comes to the front.
-        void this.activateTab(id).catch(() => undefined);
+        if (this.ownOpens > 0) return;
+        void this.placeOpenedPage(id, page);
       });
       context.on("close", () => this.onClosed());
       for (const page of context.pages()) this.register(page);
@@ -151,6 +186,7 @@ export class BrowserManager {
     this.tabs.clear();
     this.ids.clear();
     this.titles.clear();
+    this.background.clear();
     this.activeTabId = null;
     this.startedAt = null;
     this.pendingFrame = null;
@@ -190,6 +226,7 @@ export class BrowserManager {
     this.tabs.delete(id);
     this.ids.delete(page);
     this.titles.delete(id);
+    this.background.delete(id);
     if (this.cast?.page === page) this.cast = null;
     if (this.activeTabId === id) {
       this.activeTabId = null;
@@ -218,7 +255,7 @@ export class BrowserManager {
       target = normalizeAddress(address);
       if (!target) throw new Error("That is not a web address.");
     }
-    const page = await context.newPage();
+    const page = await this.newPage(context);
     const id = this.register(page);
     await this.activateTab(id);
     if (target && target !== "about:blank") {
@@ -237,6 +274,29 @@ export class BrowserManager {
       return;
     }
     await page.close();
+  }
+
+  private async newPage(context: BrowserContext): Promise<Page> {
+    this.ownOpens += 1;
+    try {
+      return await context.newPage();
+    } finally {
+      this.ownOpens -= 1;
+    }
+  }
+
+  /**
+   * A page that a site opens itself (a sign-in window, a link in a new tab) comes to the front.
+   * One opened from a tab a program works in stays in the background with it.
+   */
+  private async placeOpenedPage(id: string, page: Page): Promise<void> {
+    const opener = await page.opener().catch(() => null);
+    const openerId = opener ? this.ids.get(opener) : undefined;
+    if (openerId && this.background.has(openerId)) {
+      this.background.add(id);
+      return;
+    }
+    await this.activateTab(id).catch(() => undefined);
   }
 
   async activateTab(tabId: string): Promise<void> {
@@ -266,6 +326,87 @@ export class BrowserManager {
     const step = action === "back" ? page.goBack(options) : action === "forward" ? page.goForward(options) : page.reload(options);
     await step.catch((error: unknown) => this.remember(error));
     this.emitStateSoon();
+  }
+
+  // -------------------------------------------------------------------------
+  // For programs (an agent's tools). They name their tab, and what they do never takes the viewer's picture away.
+  // Unlike the viewer's actions above, a problem here is thrown back to the caller and not shown to the viewer.
+  // -------------------------------------------------------------------------
+
+  hasTab(tabId: string): boolean {
+    return this.tabs.has(tabId);
+  }
+
+  /** Open an empty tab behind the one the viewer is looking at. */
+  async openBackgroundTab(): Promise<string> {
+    const page = await this.newPage(this.requireContext());
+    const id = this.register(page);
+    this.background.add(id);
+    // A browser that had no tab left needs one in front.
+    if (!this.activeTabId) await this.activateTab(id);
+    return id;
+  }
+
+  /** Load an address in a tab and wait until the page can be read. */
+  async load(tabId: string, address: string): Promise<void> {
+    const target = normalizeAddress(address);
+    if (!target) throw new Error("That is not a web address.");
+    const { page } = this.requireTab(tabId);
+    await page.goto(target, { waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT_MS });
+    this.emitStateSoon();
+  }
+
+  async read(tabId: string): Promise<PageReading> {
+    const { id, page } = this.requireTab(tabId);
+    const text = await page.ariaSnapshot({ mode: "ai", timeout: STEP_TIMEOUT_MS });
+    const title = (await page.title().catch(() => "")).slice(0, 200);
+    return { tabId: id, url: safeUrl(page), title, text: text.slice(0, MAX_READING_CHARS) };
+  }
+
+  async act(tabId: string, step: PageStep): Promise<void> {
+    const { page } = this.requireTab(tabId);
+    const timeout = STEP_TIMEOUT_MS;
+    if ("ref" in step && (await page.getByRef(step.ref).count()) === 0) {
+      // Said at once. Without this the browser would wait the whole time limit for a part that is not there.
+      throw new Error(`No element is named ${step.ref} in the last reading.`);
+    }
+    switch (step.do) {
+      case "click":
+        await page.getByRef(step.ref).click({ timeout });
+        break;
+      case "type":
+        await page.getByRef(step.ref).fill(step.text, { timeout });
+        if (step.enter) await page.getByRef(step.ref).press("Enter", { timeout });
+        break;
+      case "select":
+        await page.getByRef(step.ref).selectOption(step.value, { timeout });
+        break;
+      case "press":
+        await page.keyboard.press(step.key);
+        break;
+      case "scroll":
+        await page.evaluate((by) => window.scrollBy(0, by), step.by);
+        break;
+      case "back":
+        await page.goBack({ waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT_MS });
+        break;
+      case "forward":
+        await page.goForward({ waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT_MS });
+        break;
+      case "reload":
+        await page.reload({ waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT_MS });
+        break;
+    }
+    // A click may load another page. Give it a moment, so that the next reading shows the result.
+    await page.waitForLoadState("domcontentloaded", { timeout: SETTLE_TIMEOUT_MS }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    this.emitStateSoon();
+  }
+
+  /** A picture of what a tab shows, as a JPEG. */
+  async picture(tabId: string): Promise<Buffer> {
+    const { page } = this.requireTab(tabId);
+    return page.screenshot({ type: "jpeg", quality: 70, timeout: STEP_TIMEOUT_MS });
   }
 
   /** Replay pointer and keyboard input on the active tab, in the order it was made. */

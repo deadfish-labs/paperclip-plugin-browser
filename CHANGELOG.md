@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Tools for agents: `open`, `read`, `act`, `tabs`, `close`. Nobody gets them by installing the plugin; they are given to chosen agents under Connectors.
+- Each agent works in its own tab, behind the tab that people look at.
+- The browser starts by itself when an agent needs it.
+- The browser is started with the mark of an agent's run, so that it has no free use of Paperclip's own API.
+- This version asks for one more permission (`connectors.provide`). An installed plugin must be removed and installed again; its settings and the logins stay.
+
 ## 0.1.1
 
 - The Browser entry is now in the left menu of Paperclip's newer sidebar too, under Inbox.

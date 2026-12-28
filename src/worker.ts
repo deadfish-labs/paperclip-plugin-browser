@@ -4,11 +4,14 @@ import { configProblems, profileDirFor, resolveConfig, type BrowserConfig } from
 import { ACTION_KEYS, DATA_KEYS, POLL_WAIT_MS, WATCH_TIMEOUT_MS } from "./constants.js";
 import { LiveHub } from "./hub.js";
 import type { BrowserState, HistoryAction, InputEvent } from "./protocol.js";
+import { APP_SLUG, TOOLS, newToolMemory, runTool, type ToolMemory } from "./tools.js";
 
 interface Entry {
   manager: BrowserManager;
   hub: LiveHub;
   config: BrowserConfig;
+  /** What the agents' tools remember: whose tab is whose. It belongs to one run of the browser, as tab ids do. */
+  tools: ToolMemory;
   /** When a viewer last asked for news. 0 = nobody is watching. */
   lastWatchAt: number;
 }
@@ -34,7 +37,7 @@ function optionalString(params: Record<string, unknown>, key: string): string | 
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-async function makeManager(ctx: PluginContext, companyId: string, hub: LiveHub): Promise<{ manager: BrowserManager; config: BrowserConfig }> {
+async function makeManager(ctx: PluginContext, companyId: string, hub: LiveHub): Promise<{ manager: BrowserManager; config: BrowserConfig; tools: ToolMemory }> {
   const config = resolveConfig(await ctx.config.get(companyId));
   const manager = new BrowserManager({
     profileDir: profileDirFor(config, companyId),
@@ -42,7 +45,15 @@ async function makeManager(ctx: PluginContext, companyId: string, hub: LiveHub):
     emit: (event) => hub.publish(event),
     log: (level, message, data) => ctx.logger[level](message, data),
   });
-  return { manager, config };
+  return { manager, config, tools: newToolMemory() };
+}
+
+/** The company's browser, started if it was stopped. Settings are read when the browser starts, so a stopped browser picks up changed settings. */
+async function runningEntry(ctx: PluginContext, companyId: string): Promise<Entry> {
+  const entry = await entryFor(ctx, companyId);
+  if (!entry.manager.running) Object.assign(entry, await makeManager(ctx, companyId, entry.hub));
+  await entry.manager.start();
+  return entry;
 }
 
 async function entryFor(ctx: PluginContext, companyId: string): Promise<Entry> {
@@ -118,11 +129,7 @@ const plugin = definePlugin({
     });
 
     ctx.actions.register(ACTION_KEYS.start, async (params) => {
-      const companyId = companyOf(params);
-      const entry = await entryFor(ctx, companyId);
-      // Settings are read when the browser starts, so a stopped browser picks up changed settings.
-      if (!entry.manager.running) Object.assign(entry, await makeManager(ctx, companyId, entry.hub));
-      await entry.manager.start();
+      const entry = await runningEntry(ctx, companyOf(params));
       entry.lastWatchAt = Date.now();
       await entry.manager.watch();
       return entry.manager.state();
@@ -187,6 +194,19 @@ const plugin = definePlugin({
       await entry.manager.input(parseInput(params.events));
       return { ok: true };
     });
+
+    // The agents' tools. An agent that needs the browser gets it started; nobody has to press Start first.
+    for (const tool of TOOLS) {
+      ctx.connectors.register(APP_SLUG, tool.name, async (params, run) => {
+        let entry: Entry;
+        try {
+          entry = await runningEntry(ctx, run.companyId);
+        } catch (error) {
+          return { content: `Problem: the browser could not start. ${plainError(error)}` };
+        }
+        return { content: await runTool(tool.name, params, run.agentId, entry.manager, entry.tools) };
+      });
+    }
 
     watchTimer = setInterval(sweepWatchers, 5_000);
     watchTimer.unref();
