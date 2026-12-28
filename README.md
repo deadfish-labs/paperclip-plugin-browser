@@ -161,7 +161,7 @@ npm run measure      # frame rate, picture size, click delay, memory
 npm run check        # typecheck, tests and build, as CI runs them
 ```
 
-Paperclip watches the files of a local plugin. A rebuild restarts the plugin's worker by itself, which also closes the browser (cleanly: the logins are kept). Reload the Paperclip tab to get the new page code. A change that asks for a new capability in `src/manifest.ts` needs the plugin to be removed and installed again: Paperclip does not accept new permissions in an upgrade without approval.
+Paperclip watches the files of a local plugin. A rebuild restarts the plugin's worker by itself, which also closes the browser (cleanly: the logins are kept). Reload the Paperclip tab to get the new page code. A change in `src/manifest.ts` that asks for nothing new, such as one more place in the screen, reaches a running Paperclip with `POST /api/plugins/paperclip-plugin-browser/upgrade`: Paperclip reads the manifest again and restarts the worker. A change that asks for a new capability in `src/manifest.ts` needs the plugin to be removed and installed again: Paperclip does not accept new permissions in an upgrade without approval.
 
 Layout:
 
