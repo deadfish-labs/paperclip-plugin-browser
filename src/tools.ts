@@ -172,6 +172,9 @@ export const IDLE_TAB_MS = 120_000;
  */
 export const TURN_WAIT_LIMIT_MS = 15_000;
 
+/** In place of a run's id, for a tab that belongs to an agent but to none of its runs. No real run has this id. */
+const NO_RUN = "\u0000no run";
+
 /** The tab of this run, if it still exists. */
 export function tabOfRun(memory: ToolMemory, caller: Caller): string | undefined {
   for (const [tabId, tab] of memory.own) if (tab.agentId === caller.agentId && tab.runId === caller.runId) return tabId;
@@ -376,7 +379,7 @@ export async function runTool(name: string, rawParams: unknown, caller: Caller, 
         const earlier = flag(params, "newTab") ? tabOfRun(memory, caller) : undefined;
         const { tabId, made, before } = await tabToOpenIn(browser, memory, caller, flag(params, "newTab"));
         // A run has one tab of its own. With `newTab` the earlier one stays open and is the agent's, but no run's.
-        if (earlier && earlier !== tabId) (memory.own.get(earlier) as OwnTab).runId = "";
+        if (earlier && earlier !== tabId) (memory.own.get(earlier) as OwnTab).runId = NO_RUN;
         memory.own.set(tabId, { agentId: caller.agentId, runId: caller.runId, lastUsedAt: Date.now() });
         try {
           return await inTurn(memory, tabId, async () => {

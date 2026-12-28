@@ -140,7 +140,7 @@ Then switch the setting on, and stop and start the browser.
 - **Paste** from your own computer works: the text is put on the display's clipboard and pasted there.
 - **Letters that are not on a US keyboard** (ã, ü, €) are typed a little slower. An emoji goes through the display's clipboard.
 - **Agents** keep their tools. An agent's tab opens behind the tab that is in front, in the same window, and you see it in Chromium's tab row. A window that an agent's page opens by itself can still come to the front: the browser decides that.
-- **The pointer of the display** is not in the picture. Your own pointer shows where you are.
+- **The pointer of the display** is in the picture and goes where you click.
 - **Double clicks** depend on both clicks reaching the machine quickly. Over a slow connection use Enter or the page's own buttons.
 - **Who can see the display.** It has its own key, kept in a folder only Paperclip's user can read. Without the key no other program on the machine can watch the display or type into it.
 
