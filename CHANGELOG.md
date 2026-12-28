@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- **Copy out of the remote browser.** Your copy shortcut (and cut) copies what is selected in the remote browser and puts that text on your own computer's clipboard. A short note under the picture says whether it worked. Text only. A copy made with the remote browser's own menu stays in the remote browser.
+
 ## 0.6.3
 
 - A right click in the picture no longer turns it blue. The picture was an image element, and the viewer's own browser selected it on a right click (Safari also the text it found in it). It is drawn on a canvas now, and nothing in that area can be selected.

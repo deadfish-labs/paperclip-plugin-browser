@@ -167,6 +167,13 @@ const plugin = definePlugin({
       return { ok: true };
     });
 
+    // The viewer's copy shortcut: what is selected in the remote browser travels back as text, for the viewer's own clipboard.
+    ctx.actions.register(ACTION_KEYS.copy, async (params) => {
+      const entry = browsers.get(companyOf(params));
+      if (!entry || !entry.manager.running) return { text: "" };
+      return { text: await entry.manager.copy(params.cut === true) };
+    });
+
     // The agents' tools. An agent that needs the browser gets it started; nobody has to press Start first.
     for (const tool of TOOLS) {
       ctx.connectors.register(APP_SLUG, tool.name, async (params, run) => {

@@ -176,6 +176,41 @@ describe.skipIf(!canShowWindow)("the browser's window on a display in memory", (
     await until(async () => (await page(firstTab).evaluate(() => (document.getElementById("name") as HTMLInputElement).value)) === "pasted --from the owner: ção 😀", "the pasted text");
   });
 
+  it("copies what is selected, for the viewer's own clipboard", async () => {
+    // The field still holds the pasted text, and the paste left it all selected or not: select it all again.
+    await click(await onDisplay(firstTab, "#name"));
+    await manager.input([
+      { kind: "key", action: "down", key: "ControlOrMeta" },
+      { kind: "key", action: "down", key: "a" },
+      { kind: "key", action: "up", key: "a" },
+      { kind: "key", action: "up", key: "ControlOrMeta" },
+    ]);
+    expect(await manager.copy()).toBe("pasted --from the owner: ção 😀");
+  });
+
+  it("copies nothing when nothing is selected, and the display's clipboard keeps what it held", async () => {
+    const display = inside().display;
+    if (!display) throw new Error("no display");
+    const clipboard = () => display.run("xclip", ["-out", "-selection", "clipboard", "-target", "UTF8_STRING"]);
+    expect(await clipboard()).toBe("pasted --from the owner: ção 😀");
+    // A click on the bare page takes the selection out of the field.
+    await click({ x: 700, y: 560 });
+    expect(await manager.copy()).toBe("");
+    expect(await clipboard()).toBe("pasted --from the owner: ção 😀");
+  });
+
+  it("cuts what is selected", async () => {
+    await click(await onDisplay(firstTab, "#name"));
+    await manager.input([
+      { kind: "key", action: "down", key: "ControlOrMeta" },
+      { kind: "key", action: "down", key: "a" },
+      { kind: "key", action: "up", key: "a" },
+      { kind: "key", action: "up", key: "ControlOrMeta" },
+    ]);
+    expect(await manager.copy(true)).toBe("pasted --from the owner: ção 😀");
+    await until(async () => (await page(firstTab).evaluate(() => (document.getElementById("name") as HTMLInputElement).value)) === "", "the field to be empty");
+  });
+
   it("takes the wheel", async () => {
     await manager.input([{ kind: "wheel", x: 500, y: 500, deltaX: 0, deltaY: 600 }]);
     await until(async () => (await page(firstTab).title()) === "Scrolled", "the page to scroll");

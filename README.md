@@ -80,7 +80,11 @@ Reload any open Paperclip tab. **Browser** is then in the left menu.
 3. Click the picture. A blue ring shows that your keyboard now types in the remote browser.
 4. Use the browser as you use any browser: its own address bar, its own tabs.
 
-Paste works with your normal paste shortcut: the text comes from your own clipboard.
+Copy and paste work with your normal shortcuts, as text:
+
+- **Paste** puts the text of your own clipboard into the remote browser.
+- **Copy** and **cut** take what is selected in the remote browser to your own clipboard. A note under the picture says whether it worked. Your browser must allow the page to write to the clipboard; it asks for that where it needs to.
+- A copy made with the remote browser's own menu stays inside the remote browser.
 
 ## Agents
 
@@ -132,7 +136,7 @@ Chromium runs with a real window, and the page shows all of it.
 - **Where the window is.** On a display that exists only in memory (`Xvfb`), which the plugin starts and stops together with the browser. Nothing needs a screen, and Paperclip needs no `DISPLAY`.
 - **How the browser is started.** Like a person's browser: the plugin runs Chromium itself, with a debugging port on the machine's own address, and attaches to that port. A browser started like this takes a sign-in at sites that refuse one in a browser a test program started; Google is one. So you sign in right in the window. Read the note on the port under [Security](#security).
 - **Your mouse and keys** go to that display as if they came from a real mouse and keyboard, so they also work in the address bar and in menus.
-- **Paste** from your own computer works: the text is put on the display's clipboard and pasted there.
+- **Paste** from your own computer works: the text is put on the display's clipboard and pasted there. **Copy** goes the other way: the plugin presses the copy keys on the display and reads the display's clipboard.
 - **Letters that are not on a US keyboard** (ã, ü, €) are typed a little slower. An emoji goes through the display's clipboard.
 - **Agents** keep their tools. An agent's tab opens behind the tab that is in front, in the same window, and you see it in Chromium's tab row. A window that an agent's page opens by itself can still come to the front: the browser decides that.
 - **One pointer.** The pointer you see is your own computer's. The display draws none of its own, so nothing trails behind yours. The price: the pointer does not change its shape over a link or a text field.
@@ -173,7 +177,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 - **Pictures for agents.** An agent reads a page as text and cannot look at it.
 - **Rules per site.** An agent with the tools can open any web page and use any login in the browser.
 - **Files.** No upload and no download, for people or for agents.
-- **Copy out of the remote browser.** Paste into it works; copy from it does not.
+- **Pictures and files on the clipboard.** Copy and paste carry text only.
 - **Pop-up boxes** (`alert`, `confirm`). They are dismissed without being shown.
 - **Tabs after a restart.** Logins are kept, open tabs are not. A restart of Paperclip, or of the plugin, stops the browser until somebody presses Start again.
 - **Two people at once.** Both see the same picture and share one pointer.

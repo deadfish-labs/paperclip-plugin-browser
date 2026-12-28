@@ -580,6 +580,16 @@ export class BrowserManager {
     return run;
   }
 
+  /** Copy or cut what is selected in the window, in its turn among the viewer's other input. Resolves to the text. */
+  copy(cut = false): Promise<string> {
+    const run = this.inputChain.then(() => this.display?.copy(cut) ?? "");
+    this.inputChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   /** The window takes the pointer and the keys like a screen with a mouse and a keyboard would. */
   private async replay(events: InputEvent[]): Promise<void> {
     await this.display?.input(events);

@@ -211,6 +211,8 @@ export interface DisplayOptions {
 
 const START_TIMEOUT_MS = 10_000;
 const STEP_TIMEOUT_MS = 5_000;
+/** More text than this is not carried from the display's clipboard to the viewer's. */
+const MAX_COPY_CHARS = 1_000_000;
 
 /**
  * The key of the display, in the file format X programs read ("Xauthority").
@@ -378,7 +380,31 @@ export class VirtualDisplay {
   }
 
   /** Run one program on this display. It gets `stdin` as its input, if any. A problem is logged and not thrown: one lost key must not stop the next. */
-  run(program: string, words: string[], stdin?: string, wait = true): Promise<string> {
+  /** The text on the display's clipboard, or nothing when it is empty or holds no text. */
+  private clipboardText(): Promise<string> {
+    return this.run("xclip", ["-out", "-selection", "clipboard", "-target", "UTF8_STRING"], undefined, true, true);
+  }
+
+  /**
+   * Copy, or cut, what is selected in the window, and return it as text.
+   * The clipboard is emptied first, so that text found in it afterwards can only be what was just copied. When nothing
+   * was selected, nothing is returned and the clipboard gets back what it held.
+   */
+  async copy(cut = false): Promise<string> {
+    if (!this.server) return "";
+    const before = await this.clipboardText();
+    await this.run("xclip", ["-selection", "clipboard", "-in"], "", false);
+    await this.run("xdotool", ["key", "--clearmodifiers", cut ? "ctrl+x" : "ctrl+c"]);
+    let text = "";
+    for (let tries = 0; tries < 15 && !text; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      text = await this.clipboardText();
+    }
+    if (!text && before) await this.run("xclip", ["-selection", "clipboard", "-in"], before, false);
+    return text.slice(0, MAX_COPY_CHARS);
+  }
+
+  run(program: string, words: string[], stdin?: string, wait = true, quiet = false): Promise<string> {
     return new Promise((resolve) => {
       // UTF-8 is named here because a service often runs with no language set, and xdotool then refuses every letter outside ASCII.
       const child = spawn(program, words, { env: { ...process.env, LC_ALL: "C.UTF-8", ...this.env }, stdio: ["pipe", wait ? "pipe" : "ignore", wait ? "pipe" : "ignore"] });
@@ -389,7 +415,8 @@ export class VirtualDisplay {
       const timer = setTimeout(() => child.kill("SIGKILL"), STEP_TIMEOUT_MS);
       const done = (code: number | null) => {
         clearTimeout(timer);
-        if (code !== 0 && complaint) this.options.log?.("warn", `${program} complained`, { message: complaint.trim().split("\n")[0]?.slice(0, 200) });
+        // `quiet` is for a question whose "no" is an ordinary answer, such as an empty clipboard.
+        if (code !== 0 && complaint && !quiet) this.options.log?.("warn", `${program} complained`, { message: complaint.trim().split("\n")[0]?.slice(0, 200) });
         resolve(out);
       };
       child.once("error", (error) => {

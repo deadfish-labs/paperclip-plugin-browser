@@ -20,6 +20,7 @@ import {
 } from "@paperclipai/plugin-sdk/ui";
 import { ACTION_KEYS, DATA_KEYS, PAGE_ROUTE } from "../constants.js";
 import { toPagePoint } from "../geometry.js";
+import { writeToClipboardLater } from "./clipboard.js";
 import { createPictureDrawer } from "./picture.js";
 import { keyToInput, textToInput } from "../keys.js";
 import type { BrowserState, MouseButton } from "../protocol.js";
@@ -313,6 +314,8 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const [hasPicture, setHasPicture] = useState(false);
   const [focused, setFocused] = useState(false);
   const [numbers, setNumbers] = useState<LiveNumbers>({ fps: 0, frameKb: 0, inputDelayMs: null });
+  /** A word about the last copy, shown for a moment under the picture. */
+  const [copyNote, setCopyNote] = useState<string | null>(null);
 
   const pageRef = useRef<HTMLDivElement>(null);
   // The picture is the browser's real window, with its own tabs and address bar. Paperclip's "Back" link above the
@@ -345,6 +348,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
     stop: usePluginAction(ACTION_KEYS.stop),
     poll: usePluginAction(ACTION_KEYS.poll),
     input: usePluginAction(ACTION_KEYS.input),
+    copy: usePluginAction(ACTION_KEYS.copy),
   };
   const actions = useRef(currentActions);
   actions.current = currentActions;
@@ -462,10 +466,36 @@ function BrowserScreen({ companyId }: { companyId: string }) {
     return primary && event.key.toLowerCase() === "v";
   }
 
+  /** The viewer's shortcut for copy or cut, with nothing else held. */
+  function copyShortcut(event: ReactKeyboardEvent): "copy" | "cut" | null {
+    const primary = primaryModifier() === "Meta" ? event.metaKey : event.ctrlKey;
+    if (!primary || event.shiftKey || event.altKey) return null;
+    const key = event.key.toLowerCase();
+    return key === "c" ? "copy" : key === "x" ? "cut" : null;
+  }
+
+  /** Copy in the remote browser, and bring the text to this computer's clipboard. */
+  function copyOut(cut: boolean) {
+    const text = actions.current
+      .copy({ companyId, cut })
+      .then((answer) => (answer && typeof answer === "object" && typeof (answer as { text?: unknown }).text === "string" ? (answer as { text: string }).text : ""));
+    void writeToClipboardLater(text).then((written) => {
+      setCopyNote(written ? "copied to your clipboard" : "nothing to copy, or this browser kept its clipboard closed");
+      window.setTimeout(() => setCopyNote(null), 4_000);
+    });
+  }
+
   function onKeyDown(event: ReactKeyboardEvent) {
     if (!live) return;
     // Paste is left to this browser: the text lands in the hidden field and travels from there.
     if (isPasteShortcut(event)) return;
+    const copy = copyShortcut(event);
+    if (copy) {
+      // The worker presses the keys in the remote browser itself and answers with what was copied.
+      event.preventDefault();
+      if (!event.repeat) copyOut(copy === "cut");
+      return;
+    }
     const events = keyToInput(event, "down", primaryModifier());
     if (events.length === 0) return;
     event.preventDefault();
@@ -473,7 +503,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   }
 
   function onKeyUp(event: ReactKeyboardEvent) {
-    if (!live || isPasteShortcut(event)) return;
+    if (!live || isPasteShortcut(event) || copyShortcut(event)) return;
     const events = keyToInput(event, "up", primaryModifier());
     if (events.length === 0) return;
     event.preventDefault();
@@ -571,6 +601,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
       <div style={mutedStyle}>
         {stats.join(" · ")}
         {live && !focused ? " · click the picture to type in it" : ""}
+        {copyNote ? ` · ${copyNote}` : ""}
       </div>
     </div>
   );
