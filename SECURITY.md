@@ -15,6 +15,7 @@ Please do not open a public issue for a weakness. Use the repository's private "
 ## What it does on purpose
 
 - It controls Chromium over a pipe, never over a TCP debugging port.
+- While a person signs in by hand, Chromium runs with no pipe and no port at all. It still carries the mark that keeps it out of Paperclip's own API.
 - It opens only `http` and `https` addresses from the address bar.
 - It keeps one profile folder per company.
 

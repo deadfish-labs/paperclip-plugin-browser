@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- **Sign in by hand.** With the real browser window, a new button gives the window to the person alone. Some sites, Google among them, refuse a sign-in in a browser that a program steers. The steered browser closes, and the same program starts on the same profile with no pipe and no port, so nothing can steer it. The pages that were open come along. No tool of an agent works meanwhile. "Done, give it back to the agents" closes it cleanly and starts the steered browser again, with the new login. After 20 minutes the window goes back by itself.
+- Nothing is hidden from a site: while a person has the window, no program steers it; the steered browser tells every site that it is steered, as before.
+
 ## 0.3.0
 
 - **The real browser window.** A new setting, "Show the real browser window": Chromium runs with a window on a display that exists only in memory, and the Browser page shows that whole display, with Chromium's own tabs, address bar and menus. Off by default. Needs Linux and the programs Xvfb, xdotool and xclip.
