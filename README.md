@@ -132,6 +132,10 @@ On the authors' machine (Apple silicon, no window, 1280 × 800, quality 60). Run
 | From a click to the next picture, middle value | 31 ms | 30 ms |
 | Memory with three tabs | about 590 MB | |
 
+Left open for eleven minutes inside Paperclip, the live view kept running and still took typing at the end.
+
+Also seen on Debian 13 in an unprivileged LXC container: Chromium starts with its sandbox on, the first picture arrives, and a stop leaves no process behind. There the browser with one tab used about 490 MB.
+
 A still page sends nothing. Inside Paperclip, on the same machine, the page showed 30 to 100 ms from a click to the changed picture. Over the internet, add your connection's delay twice.
 
 ## What is not built yet
