@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Page } from "playwright-core";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { missingPrograms, type VirtualDisplay } from "../src/browser/display.js";
@@ -214,5 +214,100 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
       }
     })();
     expect(left).toBe("");
+  });
+});
+
+describe.skipIf(!canShowWindow)("the real window's browser, started like a person's with a port on this machine", () => {
+  let server: Server;
+  let address: string;
+  let profileDir: string;
+  let manager: BrowserManager;
+  const sandbox = process.env.BROWSER_TEST_NO_SANDBOX !== "1";
+
+  const inside = () => manager as unknown as { display: VirtualDisplay | null; child: ChildProcess | null; context: BrowserContext | null };
+  const windowNamed = async (name: string): Promise<boolean> => {
+    const display = inside().display;
+    if (!display) return false;
+    return (await display.run("xdotool", ["search", "--name", name])).trim() !== "";
+  };
+  const answers = (host: string, port: number) =>
+    new Promise<boolean>((resolve) => {
+      const socket = connect({ host, port, timeout: 1_500 });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once("error", () => resolve(false));
+      socket.once("timeout", () => {
+        socket.destroy();
+        resolve(false);
+      });
+    });
+  const firstTab = () => manager.state().tabs[0]?.id;
+
+  beforeAll(async () => {
+    // The page shows in its title what a site can read about the browser, and "signs in" with a cookie that is kept.
+    server = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": request.url === "/signin" ? "who=owner; Max-Age=3600; Path=/" : "seen=1; Path=/" });
+      response.end(`<!doctype html><html><head><title>wait</title></head><body><script>document.title = "webdriver " + navigator.webdriver;</script></body></html>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    profileDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-plugin-browser-port-"));
+    manager = new BrowserManager({
+      profileDir,
+      config: resolveConfig({ window: true, viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox }),
+      emit: () => undefined,
+    });
+  });
+
+  afterAll(async () => {
+    await manager?.stop();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(profileDir, { recursive: true, force: true });
+  });
+
+  it("starts with a port and no pipe, and the port answers on this machine's own address only", async () => {
+    await manager.start();
+    const words = readFileSync(`/proc/${inside().child?.pid}/cmdline`, "utf8").split("\0");
+    const port = Number(words.find((word) => word.startsWith("--remote-debugging-port="))?.split("=")[1]);
+    expect(port).toBeGreaterThan(1024);
+    expect(words.filter((word) => /remote-debugging-pipe|enable-automation|headless/.test(word))).toEqual([]);
+    expect(await answers("127.0.0.1", port)).toBe(true);
+    const outside = Object.values(os.networkInterfaces())
+      .flat()
+      .find((card) => card && card.family === "IPv4" && !card.internal)?.address;
+    if (outside) expect(await answers(outside, port)).toBe(false);
+  });
+
+  it("is a browser that a site takes for a person's, as the one on the old machine was", async () => {
+    await manager.navigate(address, firstTab());
+    await until(() => windowNamed("^webdriver false"), "the page to see a browser no test program started");
+  });
+
+  it("keeps a login over a stop and a start", async () => {
+    await manager.navigate(`${address}signin`, firstTab());
+    await until(async () => (await inside().context?.cookies(address))?.some((cookie) => cookie.name === "who"), "the login");
+    await manager.stop();
+    expect(manager.state().running).toBe(false);
+    await manager.start();
+    const cookies = await inside().context?.cookies(address);
+    expect(cookies?.find((cookie) => cookie.name === "who")?.value).toBe("owner");
+  });
+
+  it("is stopped, display and all, when the browser is closed from its own window", async () => {
+    const folder = displayFolderFor(profileDir);
+    inside().child?.kill("SIGTERM");
+    await until(() => !manager.state().running && !existsSync(path.join(folder, "Xvfb_screen0")), "the browser and its display to be gone");
+    expect(manager.state().tabs).toEqual([]);
+  });
+
+  it("ends a browser that a dead worker left on the profile, and starts", async () => {
+    const left = spawn(chromium.executablePath(), [`--user-data-dir=${profileDir}`, "--headless=new", "--no-first-run", ...(sandbox ? [] : ["--no-sandbox"]), "about:blank"], { stdio: "ignore" });
+    await until(() => existsSync(path.join(profileDir, "SingletonLock")), "the left-over browser to hold the profile", 5_000).catch(() => undefined);
+    await manager.start();
+    expect(manager.state().running).toBe(true);
+    await until(() => left.exitCode !== null || left.signalCode !== null, "the left-over browser to end");
+    expect(manager.state().tabs.length).toBeGreaterThan(0);
   });
 });

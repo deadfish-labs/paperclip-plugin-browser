@@ -1,5 +1,8 @@
-import { mkdir } from "node:fs/promises";
-import { chromium, type BrowserContext, type CDPSession, type Page } from "playwright-core";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import path from "node:path";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from "playwright-core";
 import { displayFolderFor, normalizeAddress, type BrowserConfig } from "../config.js";
 import { VirtualDisplay } from "./display.js";
 import type { BrowserState, FrameEvent, HistoryAction, InputEvent, LiveEvent, TabInfo } from "../protocol.js";
@@ -45,6 +48,8 @@ const SETTLE_TIMEOUT_MS = 5_000;
 const STILL_PICTURE_TRIES = 3;
 const STILL_PICTURE_GAP_MS = 300;
 const NEW_TAB_TIMEOUT_MS = 10_000;
+const PORT_TIMEOUT_MS = 20_000;
+const CLOSE_TIMEOUT_MS = 10_000;
 
 /**
  * Paperclip gives a program on its own machine free use of its API, unless the program carries one of the marks of an
@@ -56,8 +61,13 @@ const AGENT_RUN_MARK = { PAPERCLIP_RUN_ID: "paperclip-plugin-browser" };
 /**
  * One real Chromium with one profile.
  *
- * The browser is controlled over a pipe (Playwright's default), never over a TCP debugging port:
- * other programs on the same machine can reach every local port, and a debugging port has no password.
+ * With the real window, Chromium is started the way a person starts it, with a debugging port on this machine's own
+ * address, and this class attaches to that port. A browser started like that takes a sign-in at sites that refuse one
+ * in a browser a test program started (Google does). The price: the port has no password, so every program on the
+ * same machine can use the browser and its logins. Nothing outside the machine can reach it.
+ * The port gets a number of its own. Asked to pick one itself (port 0), Chromium takes itself for a test browser.
+ *
+ * Without the real window the browser is controlled over a pipe (Playwright's default), which no other program can use.
  */
 export class BrowserManager {
   private context: BrowserContext | null = null;
@@ -92,6 +102,10 @@ export class BrowserManager {
   private display: VirtualDisplay | null = null;
   private captureTimer: NodeJS.Timeout | null = null;
   private capturing = false;
+  /** With the real window: the browser's own process, and the connection to its debugging port. */
+  private child: ChildProcess | null = null;
+  private attached: Browser | null = null;
+  private displayStopping: Promise<void> | null = null;
 
   constructor(private readonly options: ManagerOptions) {}
 
@@ -151,24 +165,15 @@ export class BrowserManager {
     this.lastError = null;
     try {
       await mkdir(profileDir, { recursive: true, mode: 0o700 });
-      if (config.window) {
-        this.display = new VirtualDisplay({
-          width: config.viewportWidth,
-          height: config.viewportHeight,
-          folder: displayFolderFor(profileDir),
-          log: (level, message, data) => this.log(level, message, data),
-        });
-        await this.display.start();
-      }
-      const context = await chromium.launchPersistentContext(profileDir, {
-        headless: config.window ? false : config.headless,
-        // With the real window a page is as large as the window makes it, like in any browser.
-        viewport: config.window ? null : { width: config.viewportWidth, height: config.viewportHeight },
-        chromiumSandbox: config.sandbox,
-        env: { ...process.env, ...AGENT_RUN_MARK, ...(this.display?.env ?? {}) },
-        ...(config.window ? { args: ["--window-position=0,0", `--window-size=${config.viewportWidth},${config.viewportHeight}`] } : {}),
-        ...(config.executablePath ? { executablePath: config.executablePath } : {}),
-      });
+      const context = config.window
+        ? await this.launchWindow()
+        : await chromium.launchPersistentContext(profileDir, {
+            headless: config.headless,
+            viewport: { width: config.viewportWidth, height: config.viewportHeight },
+            chromiumSandbox: config.sandbox,
+            env: { ...process.env, ...AGENT_RUN_MARK },
+            ...(config.executablePath ? { executablePath: config.executablePath } : {}),
+          });
       this.context = context;
       this.startedAt = new Date(this.now()).toISOString();
       context.on("page", (page) => {
@@ -187,7 +192,7 @@ export class BrowserManager {
       this.log("info", "browser started", { headless: config.headless, window: config.window, tabs: this.tabs.size });
     } catch (error) {
       this.remember(error);
-      await this.context?.close().catch(() => undefined);
+      await this.closeBrowser(this.context);
       this.context = null;
       this.startedAt = null;
       await this.stopDisplay();
@@ -197,29 +202,128 @@ export class BrowserManager {
     }
   }
 
+  /**
+   * The real window: Chromium started like a person's browser on the display in memory, and a connection to its
+   * debugging port. The port is on this machine's own address only, and Chromium picks a free one itself.
+   */
+  private async launchWindow(): Promise<BrowserContext> {
+    const { config, profileDir } = this.options;
+    const display = new VirtualDisplay({
+      width: config.viewportWidth,
+      height: config.viewportHeight,
+      folder: displayFolderFor(profileDir),
+      log: (level, message, data) => this.log(level, message, data),
+    });
+    // A worker that died without closing its browser leaves it, and its display, on the profile. Two browsers cannot share one.
+    await endProcesses((words) => words.includes(`--user-data-dir=${profileDir}`) && !words.some((word) => word.startsWith("--type=")));
+    await endProcesses((words) => /(^|\/)Xvfb$/.test(words[0] ?? "") && words.includes(displayFolderFor(profileDir)));
+    await this.displayStopping;
+    this.display = display;
+    await display.start();
+    const port = await freePort();
+    const child = spawn(
+      config.executablePath || chromium.executablePath(),
+      [
+        `--user-data-dir=${profileDir}`,
+        "--remote-debugging-address=127.0.0.1",
+        `--remote-debugging-port=${port}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        // The key for the saved logins that this plugin has always used, so that earlier logins can still be read.
+        "--password-store=basic",
+        "--window-position=0,0",
+        `--window-size=${config.viewportWidth},${config.viewportHeight}`,
+        ...(config.sandbox ? [] : ["--no-sandbox"]),
+      ],
+      { env: { ...process.env, ...AGENT_RUN_MARK, ...display.env }, stdio: "ignore" },
+    );
+    this.child = child;
+    child.once("error", (error) => this.onChildGone(child, error));
+    child.once("exit", () => this.onChildGone(child));
+    // The port answers once the browser is up, and says where on it the browser as a whole is reached.
+    const end = this.now() + PORT_TIMEOUT_MS;
+    let endpoint = "";
+    while (!endpoint) {
+      if (this.child !== child) throw new Error(this.lastError ?? "The browser closed right after it was started.");
+      if (this.now() > end) throw new Error("The browser did not open its port in time.");
+      endpoint = await fetch(`http://127.0.0.1:${port}/json/version`)
+        .then((answer) => answer.json() as Promise<{ webSocketDebuggerUrl?: unknown }>)
+        .then((version) => (typeof version.webSocketDebuggerUrl === "string" ? version.webSocketDebuggerUrl : ""))
+        .catch(() => "");
+      if (!endpoint) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const browser = await chromium.connectOverCDP(endpoint, { timeout: PORT_TIMEOUT_MS });
+    this.attached = browser;
+    browser.on("disconnected", () => {
+      if (this.attached === browser) this.onClosed();
+    });
+    const context = browser.contexts()[0];
+    if (!context) throw new Error("The browser has no profile to work in.");
+    return context;
+  }
+
+  /** The browser's process ended: it was closed from its own window, or it broke. */
+  private onChildGone(child: ChildProcess, error?: Error): void {
+    if (this.child !== child) return;
+    this.child = null;
+    if (error) this.remember(error);
+    this.onClosed();
+  }
+
+  /** End the browser so that it writes its profile, logins included. */
+  private async closeBrowser(context: BrowserContext | null): Promise<void> {
+    const child = this.child;
+    if (!child) {
+      await context?.close().catch((error: unknown) => this.remember(error));
+      return;
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      // Chromium closes cleanly on this signal.
+      child.kill("SIGTERM");
+      const late = setTimeout(() => child.kill("SIGKILL"), CLOSE_TIMEOUT_MS);
+      await gone;
+      clearTimeout(late);
+    }
+    if (this.child === child) this.child = null;
+    const attached = this.attached;
+    this.attached = null;
+    await attached?.close().catch(() => undefined);
+  }
+
   /** Close the browser cleanly, so the profile is written to disk and logins are kept. */
   async stop(): Promise<void> {
     if (this.starting) await this.starting.catch(() => undefined);
     const context = this.context;
-    if (!context) return;
+    if (!context && !this.child) return;
     await this.stopCast();
     this.stopCapture();
-    await context.close().catch((error: unknown) => this.remember(error));
+    await this.closeBrowser(context);
     this.onClosed();
     await this.stopDisplay();
     this.log("info", "browser stopped");
   }
 
-  private async stopDisplay(): Promise<void> {
+  /** Stop the display. A second caller waits for the stop that is under way. */
+  private stopDisplay(): Promise<void> {
     const display = this.display;
+    if (!display) return this.displayStopping ?? Promise.resolve();
     this.display = null;
     this.stopCapture();
-    await display?.stop().catch((error: unknown) => this.log("warn", "the display did not stop cleanly", { error: plainError(error) }));
+    const stopping = display
+      .stop()
+      .catch((error: unknown) => this.log("warn", "the display did not stop cleanly", { error: plainError(error) }))
+      .finally(() => {
+        if (this.displayStopping === stopping) this.displayStopping = null;
+      });
+    this.displayStopping = stopping;
+    return stopping;
   }
 
   private onClosed(): void {
     if (!this.context && this.tabs.size === 0) return;
     this.context = null;
+    this.attached = null;
     this.cast = null;
     this.browserSession = null;
     this.tabs.clear();
@@ -757,6 +861,58 @@ function titleFromUrl(url: string): string {
     return new URL(url).hostname || url;
   } catch {
     return url;
+  }
+}
+
+function processLives(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A port on this machine's own address that nothing uses right now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      probe.close(() => (port ? resolve(port) : reject(new Error("No free port for the browser."))));
+    });
+  });
+}
+
+/**
+ * End the processes on this machine whose command line `isOurs` says yes to, and wait until they are gone.
+ * It is asked only about command lines that name this plugin's own profile folder or display folder.
+ */
+async function endProcesses(isOurs: (words: string[]) => boolean): Promise<void> {
+  const found: number[] = [];
+  for (const name of await readdir("/proc").catch(() => [] as string[])) {
+    const pid = Number(name);
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) continue;
+    const words = (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0");
+    if (words[0] && isOurs(words)) found.push(pid);
+  }
+  const signal = (how: NodeJS.Signals) => {
+    for (const pid of found) {
+      try {
+        process.kill(pid, how);
+      } catch {
+        // Gone already, or not ours to end.
+      }
+    }
+  };
+  if (found.length === 0) return;
+  signal("SIGTERM");
+  for (let tries = 0; tries < CLOSE_TIMEOUT_MS / 100 && found.some(processLives); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (found.some(processLives)) {
+    signal("SIGKILL");
+    await new Promise((resolve) => setTimeout(resolve, 300));
   }
 }
 

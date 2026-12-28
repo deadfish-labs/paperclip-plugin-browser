@@ -136,6 +136,7 @@ apt-get install -y --no-install-recommends xvfb xdotool xclip
 Then switch the setting on, and stop and start the browser.
 
 - **Where the window is.** On a display that exists only in memory (`Xvfb`), which the plugin starts and stops together with the browser. Nothing needs a screen, and Paperclip needs no `DISPLAY`.
+- **How the browser is started.** Like a person's browser: the plugin runs Chromium itself, with a debugging port on the machine's own address, and attaches to that port. A browser started like this takes a sign-in at sites that refuse one in a browser a test program started; Google is one. So you sign in right in the window. Read the note on the port under Security.
 - **Your mouse and keys** go to that display as if they came from a real mouse and keyboard, so they also work in the address bar and in menus.
 - **Paste** from your own computer works: the text is put on the display's clipboard and pasted there.
 - **Letters that are not on a US keyboard** (ã, ü, €) are typed a little slower. An emoji goes through the display's clipboard.
@@ -152,7 +153,7 @@ Then switch the setting on, and stop and start the browser.
 
 ```
 your browser ── asks "anything new?" ──▶ Paperclip ──▶ plugin worker ──▶ Chromium
-     ▲                                                     │   (control over a pipe)
+     ▲                                                     │   (a pipe, or a local port)
      └──────────── newest picture, tab list ◀──────────────┘
 ```
 
@@ -169,7 +170,8 @@ Read this before you install the plugin on a machine that matters.
 
 - **Whoever can open Paperclip can use the browser, with its logins.** The plugin has no login of its own. It relies on whatever protects your Paperclip.
 - **Pages are rendered on the Paperclip machine.** That machine also holds Paperclip's database and keys. Chromium's own sandbox is what stands between a hostile page and the machine, so the plugin starts Chromium with the sandbox on and warns when you switch it off.
-- **No debugging port.** The worker controls Chromium over a pipe. A debugging port has no password and every program on the machine could use it.
+- **Without the real window: no debugging port.** The worker controls Chromium over a pipe that no other program can use.
+- **With the real window: a debugging port on the machine's own address.** Nothing outside the machine can reach it. But the port has no password: every program on the same machine, under any user, can use the browser and its logins through it. Agents that run commands on the Paperclip machine are such programs. Switch the real window on only where you accept that.
 - **The profile folder holds your logins.** It is created with access for its owner only. Keep it out of backups you share and out of any folder agents can read.
 - **An agent with the tools has every login in the browser.** There is no rule per site or per account. The only choice is which agents get the tools.
 - **The browser cannot act as you in Paperclip.** Paperclip gives a program on its own machine free use of its API, unless the program carries the mark of an agent's run. The plugin starts Chromium with such a mark. Without it, an agent could open Paperclip's local address in the browser and do what only you may do. This rests on how Paperclip 2026.1221.0 tells programs apart; check it again after an upgrade of Paperclip (open `http://127.0.0.1:<port>/api/companies` in the browser: it must not list your companies).

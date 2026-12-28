@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- **With the real window, the browser is started like a person's browser.** The plugin runs Chromium itself with a debugging port on the machine's own address and attaches to it, where it used to let a test library start the browser over a pipe. Sites that refuse a sign-in in a browser a test program started, like Google, now take the sign-in right in the window.
+- **Know the price:** the port has no password. Every program on the same machine can use the browser and its logins through it. Nothing outside the machine can reach it. See Security in the readme.
+- The "Sign in by hand" button of 0.4.0 is gone: it is not needed any more.
+- A browser or a display that a dead worker left behind on the profile is ended before a new one starts.
+- Stopping waits until the display is really gone.
+
+## 0.4.0
+
+- "Sign in by hand": a button that restarted the browser with nothing attached, for a sign-in. Replaced in 0.5.0.
+
 ## 0.3.0
 
 - **The real browser window.** A new setting, "Show the real browser window": Chromium runs with a window on a display that exists only in memory, and the Browser page shows that whole display, with Chromium's own tabs, address bar and menus. Off by default. Needs Linux and the programs Xvfb, xdotool and xclip.
