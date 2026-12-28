@@ -15,8 +15,6 @@ function state(overrides: Partial<BrowserState> = {}): BrowserState {
     viewport: { width: 800, height: 600 },
     headless: true,
     window: false,
-    byHand: false,
-    byHandEndsAt: null,
     platform: "linux",
     error: null,
     stats: { framesSent: 0, bytesSent: 0, startedAt: null },

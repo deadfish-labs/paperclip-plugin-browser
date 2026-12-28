@@ -1,15 +1,15 @@
-import { execFileSync, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { missingPrograms, type VirtualDisplay } from "../src/browser/display.js";
-import { BrowserManager, isSignInPage } from "../src/browser/manager.js";
+import { BrowserManager } from "../src/browser/manager.js";
 import { displayFolderFor, resolveConfig } from "../src/config.js";
 import type { FrameEvent, LiveEvent } from "../src/protocol.js";
 
@@ -214,119 +214,5 @@ describe.skipIf(!canShowWindow)("the browser's real window on a display in memor
       }
     })();
     expect(left).toBe("");
-  });
-});
-
-describe.skipIf(!canShowWindow)("the window in a person's hands, for a sign-in", () => {
-  let server: Server;
-  let address: string;
-  let profileDir: string;
-  let manager: BrowserManager;
-
-  const inside = () => manager as unknown as { display: VirtualDisplay | null; hand: ChildProcess | null; context: BrowserContext | null; tabs: Map<string, Page> };
-  const windowNamed = async (name: string): Promise<boolean> => {
-    const display = inside().display;
-    if (!display) return false;
-    return (await display.run("xdotool", ["search", "--name", name])).trim() !== "";
-  };
-  const key = (name: string, action: "down" | "up") => ({ kind: "key" as const, action, key: name });
-
-  beforeAll(async () => {
-    // The page shows in its title whether the browser says that a program steers it, and "signs in" with a cookie that is kept.
-    server = createServer((request, response) => {
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": request.url === "/signin" ? "who=owner; Max-Age=3600; Path=/" : "seen=1; Path=/" });
-      response.end(`<!doctype html><html><head><title>wait</title></head><body><script>document.title = "${request.url === "/signin" ? "in " : ""}steered " + navigator.webdriver;</script></body></html>`);
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    profileDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-plugin-browser-hand-"));
-    manager = new BrowserManager({
-      profileDir,
-      config: resolveConfig({ window: true, viewportWidth: 1000, viewportHeight: 700, maxFps: 10, sandbox: process.env.BROWSER_TEST_NO_SANDBOX !== "1" }),
-      emit: () => undefined,
-    });
-  });
-
-  afterAll(async () => {
-    await manager?.stop();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(profileDir, { recursive: true, force: true });
-  });
-
-  it("tells a site that a program steers the browser, as long as one does", async () => {
-    await manager.start();
-    await manager.navigate(address, manager.state().tabs[0]?.id);
-    await until(() => windowNamed("steered true"), "the page to see a steered browser");
-    expect(manager.state()).toMatchObject({ running: true, byHand: false });
-  });
-
-  it("starts the same browser with nothing that could steer it", async () => {
-    await manager.startByHand();
-    const state = manager.state();
-    expect(state).toMatchObject({ running: true, byHand: true, tabs: [] });
-    expect(Date.parse(state.byHandEndsAt ?? "")).toBeGreaterThan(Date.now());
-    expect(inside().context).toBe(null);
-    const words = readFileSync(`/proc/${inside().hand?.pid}/cmdline`, "utf8").split("\0");
-    expect(words.filter((word) => /automation|remote-debugging|headless/.test(word))).toEqual([]);
-    expect(words).toContain(`--user-data-dir=${profileDir}`);
-    // A tool that asks for the browser now gets none: starting is refused while a person has the window.
-    await manager.start();
-    expect(inside().context).toBe(null);
-    await expect(manager.openTab(address)).rejects.toThrow();
-  });
-
-  it("takes the person's keys, and a site sees a browser that no program steers", async () => {
-    // The page that was open comes along, so the person goes on where they were.
-    await until(() => windowNamed("^steered false"), "the page that was open, in a browser in a person's hands");
-    await manager.input([key("Control", "down"), key("l", "down"), key("l", "up"), key("Control", "up")]);
-    await manager.input([{ kind: "text", text: `${address}signin` }]);
-    await manager.input([key("Enter", "down"), key("Enter", "up")]);
-    await until(() => windowNamed("^in steered false"), "the typed page to see a browser in a person's hands");
-  });
-
-  it("gives the window back, and the steered browser has the sign-in that was made by hand", async () => {
-    await manager.endByHand();
-    expect(manager.state()).toMatchObject({ running: true, byHand: false, byHandEndsAt: null });
-    expect(inside().hand).toBe(null);
-    const cookies = await inside().context?.cookies(address);
-    expect(cookies?.find((cookie) => cookie.name === "who")?.value).toBe("owner");
-    // The page from before is open again, and it sees a steered browser again.
-    expect(manager.state().tabs.map((tab) => tab.url)).toContain(address);
-    await until(() => windowNamed("^steered true"), "the page to see a steered browser again");
-  });
-
-  it("gives the window back by itself when the person closes the browser", async () => {
-    await manager.startByHand();
-    await until(async () => (await inside().display?.run("xdotool", ["search", "--onlyvisible", "--class", "chrom"]))?.trim(), "the person's window");
-    inside().hand?.kill("SIGTERM");
-    await until(() => !manager.byHand && inside().context !== null, "the steered browser to come back");
-    expect(manager.state()).toMatchObject({ running: true, byHand: false });
-  });
-
-  it("stops cleanly while a person has the window", async () => {
-    await manager.startByHand();
-    const folder = displayFolderFor(profileDir);
-    expect(existsSync(path.join(folder, "Xvfb_screen0"))).toBe(true);
-    await manager.stop();
-    expect(manager.state()).toMatchObject({ running: false, byHand: false });
-    expect(existsSync(path.join(folder, "Xvfb_screen0"))).toBe(false);
-    const left = (() => {
-      try {
-        return execFileSync("pgrep", ["-f", profileDir], { encoding: "utf8" }).trim();
-      } catch {
-        return "";
-      }
-    })();
-    expect(left).toBe("");
-  });
-});
-
-describe("pages that are not opened again after a sign-in by hand", () => {
-  it("knows a sign-in page from another page", () => {
-    expect(isSignInPage("https://accounts.google.com/v3/signin/rejected?continue=x")).toBe(true);
-    expect(isSignInPage("https://x.com/i/flow/login")).toBe(true);
-    expect(isSignInPage("https://play.google.com/console/u/0/developers")).toBe(false);
-    expect(isSignInPage("https://studio.youtube.com/")).toBe(false);
-    expect(isSignInPage("not an address")).toBe(false);
   });
 });

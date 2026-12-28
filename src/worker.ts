@@ -91,8 +91,6 @@ function stoppedState(config: BrowserConfig): BrowserState {
     viewport: { width: config.viewportWidth, height: config.viewportHeight },
     headless: config.window ? false : config.headless,
     window: config.window,
-    byHand: false,
-    byHandEndsAt: null,
     platform: process.platform,
     error: null,
     stats: { framesSent: 0, bytesSent: 0, startedAt: null },
@@ -164,27 +162,6 @@ const plugin = definePlugin({
       return entry.manager.state();
     });
 
-    // A person takes the window to sign in. Until it is given back, the browser has nothing an agent could steer it with.
-    ctx.actions.register(ACTION_KEYS.byHand, async (params) => {
-      const companyId = companyOf(params);
-      await starts.get(companyId)?.catch(() => undefined);
-      const entry = await entryFor(ctx, companyId);
-      // Settings are read when the browser starts. A stopped browser picks up changed ones here too.
-      if (!entry.manager.alive) Object.assign(entry, await makeManager(ctx, companyId, entry.hub));
-      entry.heldStopped = false;
-      entry.lastWatchAt = Date.now();
-      await entry.manager.watch();
-      await entry.manager.startByHand();
-      return entry.manager.state();
-    });
-
-    ctx.actions.register(ACTION_KEYS.giveBack, async (params) => {
-      const entry = browsers.get(companyOf(params));
-      if (!entry) return { ok: true };
-      await entry.manager.endByHand();
-      return entry.manager.state();
-    });
-
     // The page asks "anything new?" and the answer waits until there is a new picture or a changed tab list.
     ctx.actions.register(ACTION_KEYS.poll, async (params) => {
       const companyId = companyOf(params);
@@ -243,9 +220,6 @@ const plugin = definePlugin({
       ctx.connectors.register(APP_SLUG, tool.name, async (params, run) => {
         if (browsers.get(run.companyId)?.heldStopped) {
           return { content: "Problem: a person stopped the browser. It stays stopped until a person presses Start on the Browser page." };
-        }
-        if (browsers.get(run.companyId)?.manager.byHand) {
-          return { content: "Problem: the owner is signing in by hand in the browser right now. No tool works until he gives the window back, within 20 minutes at most. Do other work first, or say so on your task." };
         }
         let entry: Entry;
         try {

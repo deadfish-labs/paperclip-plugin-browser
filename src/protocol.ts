@@ -31,13 +31,6 @@ export interface BrowserState {
   headless: boolean;
   /** True when the picture is the browser's real window, with its own tabs and address bar. The page then draws none of its own. */
   window: boolean;
-  /**
-   * True while a person has the window to themselves, to sign in: the browser then runs with nothing that could steer
-   * it, and no tool of an agent works.
-   */
-  byHand: boolean;
-  /** ISO time the window goes back to the agents by itself, or null. */
-  byHandEndsAt: string | null;
   /** The operating system of the machine the browser runs on, as Node names it. */
   platform: string;
   /** The last thing that went wrong, in plain words, or null. */

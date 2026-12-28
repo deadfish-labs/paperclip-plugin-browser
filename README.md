@@ -144,19 +144,6 @@ Then switch the setting on, and stop and start the browser.
 - **Double clicks** depend on both clicks reaching the machine quickly. Over a slow connection use Enter or the page's own buttons.
 - **Who can see the display.** It has its own key, kept in a folder only Paperclip's user can read. Without the key no other program on the machine can watch the display or type into it.
 
-### Signing in by hand
-
-Some sites refuse a sign-in in a browser that a program steers. Google says "Couldn't sign you in. This browser or app may not be secure." The plugin does not work around that check. Instead it gets out of the way while you sign in:
-
-1. On the Browser page press **Sign in by hand**. The steered browser closes. The same Chromium starts on the same profile the way a person starts a browser: with no pipe and no port, so no program can steer it. The pages that were open come along.
-2. Sign in. Your mouse and keys reach the window through the display, like before.
-3. Press **Done, give it back to the agents**. The browser closes cleanly, which writes the login to the profile, and the steered browser starts again.
-
-- **While the window is yours,** the agents' tools answer that the owner is signing in, and nothing else can drive the browser.
-- **After 20 minutes** the window goes back by itself. So does a window that you close from Chromium's own menu.
-- **Nothing is hidden from a site.** While you have the window, no program steers it. The steered browser that follows tells every site that it is steered, as before. A site may still end a login when it sees that; then the agents cannot use that site in this browser.
-- It needs the real browser window (above).
-
 ### With a normal window, the older way
 
 "Run without a window" switched off, without "Show the real browser window", gives a normal window that the page still shows one tab of. On a Linux server that needs a display you set up yourself (`xvfb-run -a` in front of Paperclip's start command, or `DISPLAY` in its environment). This was not tested by the authors on a server. The real browser window above needs none of it.

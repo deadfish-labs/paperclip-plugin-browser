@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { chromium, type BrowserContext, type CDPSession, type Page } from "playwright-core";
 import { displayFolderFor, normalizeAddress, type BrowserConfig } from "../config.js";
@@ -46,10 +45,6 @@ const SETTLE_TIMEOUT_MS = 5_000;
 const STILL_PICTURE_TRIES = 3;
 const STILL_PICTURE_GAP_MS = 300;
 const NEW_TAB_TIMEOUT_MS = 10_000;
-/** A person who took the window to sign in gets it for this long. Then it goes back to the agents by itself. */
-export const BY_HAND_LIMIT_MS = 20 * 60_000;
-const BY_HAND_START_MS = 1_500;
-const BY_HAND_CLOSE_MS = 10_000;
 
 /**
  * Paperclip gives a program on its own machine free use of its API, unless the program carries one of the marks of an
@@ -97,33 +92,16 @@ export class BrowserManager {
   private display: VirtualDisplay | null = null;
   private captureTimer: NodeJS.Timeout | null = null;
   private capturing = false;
-  /** True from the moment a person takes the window until it is given back. No program gets the browser then. */
-  private handed = false;
-  /** The browser as a person's own: the same program on the same profile, with no channel to steer it. */
-  private hand: ChildProcess | null = null;
-  private handEndsAt: number | null = null;
-  private handTimer: NodeJS.Timeout | null = null;
-  /** The browser is being closed to start it the other way. Its display stays. */
-  private keepDisplay = false;
-  private closingHand = false;
-  /** The pages that were open when the person took the window. They open again on both sides of the change. */
-  private handTabs: string[] = [];
-  private handTurn: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: ManagerOptions) {}
 
   get running(): boolean {
-    return this.context !== null || this.hand !== null;
+    return this.context !== null;
   }
 
   /** True while the browser runs or is on its way up. Such a browser must not be replaced by a second one on the same profile. */
   get alive(): boolean {
-    return this.context !== null || this.starting !== null || this.handed;
-  }
-
-  /** True while a person has the window to themselves. No tool of an agent works then. */
-  get byHand(): boolean {
-    return this.handed;
+    return this.context !== null || this.starting !== null;
   }
 
   private now(): number {
@@ -143,24 +121,22 @@ export class BrowserManager {
     }
     return {
       running: this.running,
-      starting: this.starting !== null || (this.handed && this.hand === null),
+      starting: this.starting !== null,
       tabs,
       // With the real window the browser itself decides which tab is in front, and does not say which.
       activeTabId: this.activeTabId,
       viewport: { width: config.viewportWidth, height: config.viewportHeight },
       headless: config.window ? false : config.headless,
       window: config.window,
-      byHand: this.handed,
-      byHandEndsAt: this.handed && this.handEndsAt ? new Date(this.handEndsAt).toISOString() : null,
       platform: process.platform,
       error: this.lastError,
       stats: { framesSent: this.framesSent, bytesSent: this.bytesSent, startedAt: this.startedAt },
     };
   }
 
-  /** Start the browser. Calling it again while it runs or starts, or while a person has the window, does nothing. */
+  /** Start the browser. Calling it again while it runs or starts does nothing. */
   async start(): Promise<void> {
-    if (this.context || this.handed) return;
+    if (this.context) return;
     if (!this.starting) {
       this.starting = this.launch().finally(() => {
         this.starting = null;
@@ -175,7 +151,15 @@ export class BrowserManager {
     this.lastError = null;
     try {
       await mkdir(profileDir, { recursive: true, mode: 0o700 });
-      if (config.window) await this.startDisplay();
+      if (config.window) {
+        this.display = new VirtualDisplay({
+          width: config.viewportWidth,
+          height: config.viewportHeight,
+          folder: displayFolderFor(profileDir),
+          log: (level, message, data) => this.log(level, message, data),
+        });
+        await this.display.start();
+      }
       const context = await chromium.launchPersistentContext(profileDir, {
         headless: config.window ? false : config.headless,
         // With the real window a page is as large as the window makes it, like in any browser.
@@ -215,16 +199,6 @@ export class BrowserManager {
 
   /** Close the browser cleanly, so the profile is written to disk and logins are kept. */
   async stop(): Promise<void> {
-    if (this.handed) {
-      await this.inHandTurn(async () => {
-        await this.closeHand();
-        this.handed = false;
-        await this.stopDisplay();
-        this.emitStateSoon();
-        this.log("info", "browser stopped");
-      });
-      return;
-    }
     if (this.starting) await this.starting.catch(() => undefined);
     const context = this.context;
     if (!context) return;
@@ -234,162 +208,6 @@ export class BrowserManager {
     this.onClosed();
     await this.stopDisplay();
     this.log("info", "browser stopped");
-  }
-
-  private async startDisplay(): Promise<VirtualDisplay> {
-    if (this.display) return this.display;
-    const { config, profileDir } = this.options;
-    const display = new VirtualDisplay({
-      width: config.viewportWidth,
-      height: config.viewportHeight,
-      folder: displayFolderFor(profileDir),
-      log: (level, message, data) => this.log(level, message, data),
-    });
-    this.display = display;
-    await display.start();
-    return display;
-  }
-
-  private inHandTurn(work: () => Promise<void>): Promise<void> {
-    const run = this.handTurn.then(work);
-    this.handTurn = run.catch(() => undefined);
-    return run;
-  }
-
-  /**
-   * Give the window to a person alone, to sign in.
-   *
-   * Some sites, Google among them, refuse a sign-in in a browser that a program steers. So the steered browser is
-   * closed, and the same program is started on the same profile the way a person starts a browser: with no pipe and
-   * no port, so that nothing can steer it. Only the display's pointer and keys reach it, and those are the viewer's.
-   * No tool of an agent works until the window is given back. Nothing is hidden from a site: while a person has the
-   * window no program steers it, and the steered browser that follows tells every site so, as before.
-   */
-  startByHand(): Promise<void> {
-    return this.inHandTurn(async () => {
-      if (this.handed) return;
-      const { config, profileDir } = this.options;
-      if (!config.window) throw new Error("Signing in by hand needs the real browser window. Switch it on in the plugin's settings.");
-      if (this.starting) await this.starting.catch(() => undefined);
-      this.handed = true;
-      this.lastError = null;
-      try {
-        const context = this.context;
-        this.handTabs = [...this.tabs.values()].map(safeUrl).filter((url) => /^https?:\/\//.test(url));
-        if (context) {
-          this.keepDisplay = true;
-          await this.stopCast();
-          await context.close().catch((error: unknown) => this.remember(error));
-          this.onClosed();
-        }
-        await mkdir(profileDir, { recursive: true, mode: 0o700 });
-        const display = await this.startDisplay();
-        const child = spawn(
-          config.executablePath || chromium.executablePath(),
-          [
-            `--user-data-dir=${profileDir}`,
-            "--no-first-run",
-            "--no-default-browser-check",
-            // The same key for the saved logins as the steered browser uses, so that each can read what the other wrote.
-            "--password-store=basic",
-            "--window-position=0,0",
-            `--window-size=${config.viewportWidth},${config.viewportHeight}`,
-            ...(config.sandbox ? [] : ["--no-sandbox"]),
-            ...this.handTabs,
-          ],
-          { env: { ...process.env, ...AGENT_RUN_MARK, ...display.env }, stdio: "ignore" },
-        );
-        this.hand = child;
-        child.once("error", (error) => this.onHandGone(child, error));
-        child.once("exit", () => this.onHandGone(child));
-        await new Promise((resolve) => setTimeout(resolve, BY_HAND_START_MS));
-        if (this.hand !== child) throw new Error(this.lastError ?? "The browser closed right after it was started for the sign-in.");
-        this.startedAt = new Date(this.now()).toISOString();
-        this.handEndsAt = this.now() + BY_HAND_LIMIT_MS;
-        this.handTimer = setTimeout(() => {
-          this.log("info", "the time for the sign-in by hand is over");
-          void this.endByHand().catch((error: unknown) => this.remember(error));
-        }, BY_HAND_LIMIT_MS);
-        this.handTimer.unref();
-        if (this.watching) {
-          this.startCapture();
-          await this.sendDisplayPicture(true);
-        }
-        this.log("info", "the window is a person's now, for a sign-in");
-      } catch (error) {
-        this.remember(error);
-        await this.closeHand();
-        this.handed = false;
-        await this.stopDisplay();
-        throw error;
-      } finally {
-        this.keepDisplay = false;
-        this.emitStateSoon();
-      }
-    });
-  }
-
-  /** Give the window back: the person's browser closes cleanly, which writes the logins, and the steered one starts. */
-  endByHand(): Promise<void> {
-    return this.inHandTurn(async () => {
-      if (!this.handed) return;
-      await this.closeHand();
-      this.handed = false;
-      this.emitStateSoon();
-      this.log("info", "the window is given back");
-      await this.start();
-      const first = this.tabs.keys().next().value;
-      const again = this.handTabs.filter((address) => !isSignInPage(address));
-      this.handTabs = [];
-      for (const [index, address] of again.entries()) {
-        try {
-          if (index === 0 && first) await this.navigate(address, first);
-          else await this.openTab(address);
-        } catch (error) {
-          this.log("info", "a page was not opened again", { error: plainError(error) });
-        }
-      }
-      if (this.watching) await this.watch();
-    });
-  }
-
-  /** The person's browser ended without being asked to: it broke, or the person closed it from its own menu. */
-  private onHandGone(child: ChildProcess, error?: Error): void {
-    if (this.hand !== child) return;
-    // The time limit is set once the start is over. Before that, `startByHand` itself deals with a browser that went away.
-    const wasUp = this.handEndsAt !== null;
-    this.hand = null;
-    if (error) this.remember(error);
-    if (this.handTimer) clearTimeout(this.handTimer);
-    this.handTimer = null;
-    this.handEndsAt = null;
-    this.startedAt = null;
-    this.emitStateSoon();
-    // A window that is gone means the person is done. The agents get their browser back.
-    if (wasUp && !this.closingHand) void this.endByHand().catch((problem: unknown) => this.remember(problem));
-  }
-
-  private async closeHand(): Promise<void> {
-    if (this.handTimer) clearTimeout(this.handTimer);
-    this.handTimer = null;
-    this.handEndsAt = null;
-    const child = this.hand;
-    if (!child) return;
-    this.closingHand = true;
-    try {
-      if (child.exitCode === null && child.signalCode === null) {
-        const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-        // Chromium closes cleanly on this signal and writes the profile, logins included.
-        child.kill("SIGTERM");
-        const late = setTimeout(() => child.kill("SIGKILL"), BY_HAND_CLOSE_MS);
-        await gone;
-        clearTimeout(late);
-      }
-    } finally {
-      this.hand = null;
-      this.startedAt = null;
-      this.closingHand = false;
-    }
   }
 
   private async stopDisplay(): Promise<void> {
@@ -410,7 +228,7 @@ export class BrowserManager {
     this.background.clear();
     this.asked.clear();
     // A browser that closed by itself leaves its display behind. Nothing draws on it any more.
-    if (this.display && !this.keepDisplay) void this.stopDisplay();
+    if (this.display) void this.stopDisplay();
     this.activeTabId = null;
     this.startedAt = null;
     this.pendingFrame = null;
@@ -750,7 +568,7 @@ export class BrowserManager {
   async watch(): Promise<void> {
     this.watching = true;
     this.emit({ type: "state", state: this.state() });
-    if (this.display && (this.context || this.hand)) {
+    if (this.context && this.display) {
       this.startCapture();
       await this.sendDisplayPicture(true);
       return;
@@ -930,16 +748,6 @@ function safeUrl(page: Page): string {
     return page.url();
   } catch {
     return "";
-  }
-}
-
-/** A page of a sign-in that was under way. Opening it again would only show the old try. */
-export function isSignInPage(address: string): boolean {
-  try {
-    const url = new URL(address);
-    return /^(accounts|login|signin|auth|sso|id)\./i.test(url.hostname) || /(sign-?in|log-?in|oauth|sso)/i.test(url.pathname);
-  } catch {
-    return false;
   }
 }
 

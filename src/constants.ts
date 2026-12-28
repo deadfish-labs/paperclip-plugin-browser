@@ -1,6 +1,6 @@
 /** The plugin's id in Paperclip. It is also the key in the plugin's API addresses. */
 export const PLUGIN_ID = "paperclip-plugin-browser";
-export const PLUGIN_VERSION = "0.4.0";
+export const PLUGIN_VERSION = "0.3.0";
 
 /** The page is mounted at `/<company prefix>/browser`. */
 export const PAGE_ROUTE = "browser";
@@ -26,8 +26,6 @@ export const DATA_KEYS = {
 export const ACTION_KEYS = {
   start: "start",
   stop: "stop",
-  byHand: "by-hand",
-  giveBack: "give-back",
   openTab: "open-tab",
   closeTab: "close-tab",
   activateTab: "activate-tab",

@@ -339,8 +339,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const currentActions = {
     start: usePluginAction(ACTION_KEYS.start),
     stop: usePluginAction(ACTION_KEYS.stop),
-    byHand: usePluginAction(ACTION_KEYS.byHand),
-    giveBack: usePluginAction(ACTION_KEYS.giveBack),
     poll: usePluginAction(ACTION_KEYS.poll),
     openTab: usePluginAction(ACTION_KEYS.openTab),
     closeTab: usePluginAction(ACTION_KEYS.closeTab),
@@ -410,8 +408,6 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const live = running && hasPicture;
   /** The picture is the browser's real window: it has its own tabs and address bar, so the page draws none. */
   const windowed = Boolean(state?.window);
-  const byHand = Boolean(state?.byHand);
-  const handEnds = state?.byHandEndsAt ? new Date(state.byHandEndsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
 
   function onMouseDown(event: ReactMouseEvent) {
     if (!live) return;
@@ -522,7 +518,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   const stats: string[] = [];
   stats.push(connected ? "Connected" : "Connecting…");
   if (state) stats.push(`${state.viewport.width} × ${state.viewport.height}`);
-  if (state) stats.push(state.byHand ? "yours alone, the agents wait" : state.window ? "the browser's own window" : state.headless ? "no window on the machine" : "window on the machine");
+  if (state) stats.push(state.window ? "the browser's own window" : state.headless ? "no window on the machine" : "window on the machine");
   if (live) {
     stats.push(`${numbers.fps} pictures a second`);
     if (numbers.frameKb > 0) stats.push(`${numbers.frameKb} KB each`);
@@ -541,29 +537,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
             {busy === "start" || state?.starting ? "Starting…" : "Start browser"}
           </button>
         )}
-        {windowed && byHand ? (
-          <button type="button" style={disabled(primaryButtonStyle, busy !== null)} disabled={busy !== null} onClick={() => void run("give-back", () => actions.current.giveBack({ companyId }))}>
-            {busy === "give-back" ? "Giving it back…" : "Done, give it back to the agents"}
-          </button>
-        ) : null}
-        {windowed && !byHand ? (
-          <button
-            type="button"
-            style={disabled(buttonStyle, busy !== null)}
-            disabled={busy !== null}
-            title="For a site that refuses a sign-in in a browser that programs steer, like Google. The browser restarts with nothing that could steer it, and the agents wait until you give it back."
-            onClick={() => void run("by-hand", () => actions.current.byHand({ companyId }))}
-          >
-            {busy === "by-hand" ? "Restarting for you…" : "Sign in by hand"}
-          </button>
-        ) : null}
-        {windowed ? (
-          <span style={{ ...mutedStyle, flex: 1 }}>
-            {byHand
-              ? `The window is yours alone${handEnds ? ` until ${handEnds}` : ""}: no agent and no program can steer it. Sign in, then give it back.`
-              : "This is the browser's own window. Use its tabs and its address bar."}
-          </span>
-        ) : null}
+        {windowed ? <span style={{ ...mutedStyle, flex: 1 }}>This is the browser's own window. Use its tabs and its address bar.</span> : null}
         {windowed ? null : (
           <>
             <button type="button" title="Back" aria-label="Back" style={disabled(iconButtonStyle, !running)} disabled={!running} onClick={() => void run("history", () => actions.current.history({ companyId, action: "back" }))}>
