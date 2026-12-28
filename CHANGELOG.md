@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- A right click in the picture no longer turns it blue. The picture was an image element, and the viewer's own browser selected it on a right click (Safari also the text it found in it). It is drawn on a canvas now, and nothing in that area can be selected.
+- The browser shows no bars of its own under the address bar (`--disable-infobars`). The Chromium that the plugin installs showed one on every start that said it is a build for testing.
+
 ## 0.6.2
 
 - An agent's `scroll` takes effect at once in a tab that is not in front. It used the wheel, and a tab behind the front one is not drawn, so the wheel took effect late there.

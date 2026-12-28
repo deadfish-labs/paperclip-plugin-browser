@@ -131,6 +131,8 @@ describe.skipIf(!canShowWindow)("the browser's window on a display in memory", (
     // The page is smaller than the window: the browser's own tabs and address bar take the rest.
     const size = await page(firstTab).evaluate(() => ({ inner: window.innerHeight, outer: window.outerHeight }));
     expect(size.outer - size.inner).toBeGreaterThan(40);
+    // And nothing more than those two: no bar of the browser's own under the address bar.
+    expect(size.outer - size.inner).toBeLessThan(120);
     expect(await windowNamed("Shop")).toBe(true);
   });
 

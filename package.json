@@ -1,6 +1,6 @@
 {
   "name": "paperclip-plugin-browser",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Paperclip plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.",
   "type": "module",
   "license": "MIT",

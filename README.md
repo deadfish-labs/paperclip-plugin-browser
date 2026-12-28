@@ -222,7 +222,7 @@ Layout:
 | `src/tools.ts` | The agents' tools: their texts, whose tab is whose, how a long page is cut into pieces |
 | `src/config.ts` | Settings, their limits, and which addresses the agents' tools accept |
 | `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
-| `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar |
+| `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar; `picture.ts` draws the live picture on a canvas |
 
 ## License
 

@@ -201,6 +201,9 @@ export class BrowserManager {
         `--remote-debugging-port=${port}`,
         "--no-first-run",
         "--no-default-browser-check",
+        // No bars of the browser's own under the address bar. The Chromium this plugin installs shows one on every
+        // start that says it is a build for testing; it only takes room from the page.
+        "--disable-infobars",
         // The key for the saved logins that this plugin has always used, so that earlier logins can still be read.
         "--password-store=basic",
         "--window-position=0,0",

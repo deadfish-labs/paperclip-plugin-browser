@@ -20,6 +20,7 @@ import {
 } from "@paperclipai/plugin-sdk/ui";
 import { ACTION_KEYS, DATA_KEYS, PAGE_ROUTE } from "../constants.js";
 import { toPagePoint } from "../geometry.js";
+import { createPictureDrawer } from "./picture.js";
 import { keyToInput, textToInput } from "../keys.js";
 import type { BrowserState, MouseButton } from "../protocol.js";
 import { LiveMeter, useInputSender, useLivePoll, type LiveNumbers } from "./live.js";
@@ -94,6 +95,10 @@ const stageStyle: CSSProperties = {
   overflow: "hidden",
   background: "#111",
   outline: "none",
+  // Nothing in here is the viewer's own browser's to select: a right click belongs to the remote browser.
+  userSelect: "none",
+  WebkitUserSelect: "none",
+  WebkitTouchCallout: "none",
 };
 
 const pictureStyle: CSSProperties = {
@@ -102,6 +107,9 @@ const pictureStyle: CSSProperties = {
   objectFit: "contain",
   display: "block",
   userSelect: "none",
+  WebkitUserSelect: "none",
+  // The pointer goes through the picture to the stage, which sends it on.
+  pointerEvents: "none",
 };
 
 /** In the page and able to hold the keyboard focus, but not visible and never in the way of the pointer. */
@@ -323,7 +331,8 @@ function BrowserScreen({ companyId }: { companyId: string }) {
   /** A hidden text field that holds the keyboard focus. Typed, pasted and composed text arrives in it. */
   const trapRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const pictureRef = useRef<HTMLImageElement>(null);
+  const pictureRef = useRef<HTMLCanvasElement>(null);
+  const drawRef = useRef(createPictureDrawer(() => pictureRef.current));
   const meter = useRef(new LiveMeter());
   const stateRef = useRef<BrowserState | null>(null);
   stateRef.current = state;
@@ -346,8 +355,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
 
   const { connected } = useLivePoll(companyId, (params) => actions.current.poll(params), {
     onFrame(frame) {
-      const picture = pictureRef.current;
-      if (picture) picture.src = `data:image/jpeg;base64,${frame.data}`;
+      drawRef.current(frame.data);
       meter.current.frame(frame.data.length);
       setHasPicture(true);
     },
@@ -525,7 +533,10 @@ function BrowserScreen({ companyId }: { companyId: string }) {
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
         onMouseMove={onMouseMove}
-        onContextMenu={(event) => event.preventDefault()}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          window.getSelection()?.removeAllRanges();
+        }}
       >
         <textarea
           ref={trapRef}
@@ -549,7 +560,7 @@ function BrowserScreen({ companyId }: { companyId: string }) {
             takeText(false);
           }}
         />
-        <img ref={pictureRef} alt="" draggable={false} style={{ ...pictureStyle, visibility: live ? "visible" : "hidden" }} />
+        <canvas ref={pictureRef} aria-hidden="true" style={{ ...pictureStyle, visibility: live ? "visible" : "hidden" }} />
         {!live ? (
           <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#d4d4d4", fontSize: "13px", textAlign: "center", padding: "16px" }}>
             {running ? "Waiting for the first picture…" : state?.starting || busy === "start" ? "Starting the browser…" : "The browser is stopped."}
