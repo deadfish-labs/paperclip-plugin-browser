@@ -3,12 +3,15 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
+  useHostLocation,
   useHostNavigation,
   usePluginAction,
   usePluginData,
@@ -20,6 +23,7 @@ import { toPagePoint } from "../geometry.js";
 import { keyToInput, textToInput } from "../keys.js";
 import type { BrowserState, MouseButton, TabInfo } from "../protocol.js";
 import { LiveMeter, useInputSender, useLivePoll, type LiveNumbers } from "./live.js";
+import { announceMenuEntry, createMenuMount, isMenuEntryShown, placeMenuMount, subscribeMenuEntry } from "./menu.js";
 
 // ---------------------------------------------------------------------------
 // Looks. Colours come from Paperclip's own theme, so the page follows light and dark mode.
@@ -137,10 +141,18 @@ function disabled(style: CSSProperties, off: boolean): CSSProperties {
 // The entry in the left menu
 // ---------------------------------------------------------------------------
 
+/** True on the Browser page of the company on screen. */
+function useOnBrowserPage(href: string): boolean {
+  const { pathname } = useHostLocation();
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Paperclip's classic sidebar has a slot for plugin entries. This fills it. */
 export function BrowserSidebarLink(_props: PluginSidebarProps) {
   const hostNavigation = useHostNavigation();
   const href = hostNavigation.resolveHref(`/${PAGE_ROUTE}`);
-  const isActive = typeof window !== "undefined" && window.location.pathname === href;
+  const isActive = useOnBrowserPage(href);
+  useEffect(() => announceMenuEntry(), []);
   return (
     <a
       {...hostNavigation.linkProps(`/${PAGE_ROUTE}`)}
@@ -159,18 +171,82 @@ export function BrowserSidebarLink(_props: PluginSidebarProps) {
   );
 }
 
+/**
+ * Paperclip's newer sidebar has no slot for plugin entries. This part is on every page, draws nothing where it sits,
+ * and puts the Browser row into that sidebar itself, under Inbox.
+ */
+export function BrowserMenuEntry() {
+  const mount = useMenuMount();
+  return mount ? createPortal(<BrowserMenuRow />, mount) : null;
+}
+
+/** Keeps the holder for the row in its place while Paperclip redraws its sidebar. Null while that sidebar is not on screen. */
+function useMenuMount(): HTMLElement | null {
+  const [placed, setPlaced] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const mount = createMenuMount(document);
+    let frame = 0;
+    function check() {
+      frame = 0;
+      setPlaced(placeMenuMount(document, mount) ? mount : null);
+    }
+    // Paperclip redraws parts of the page all the time. One look per painted frame is enough.
+    const observer = new MutationObserver(() => {
+      if (frame === 0) frame = window.requestAnimationFrame(check);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    check();
+    return () => {
+      observer.disconnect();
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      mount.remove();
+    };
+  }, []);
+  return placed;
+}
+
+function BrowserMenuRow() {
+  const hostNavigation = useHostNavigation();
+  const href = hostNavigation.resolveHref(`/${PAGE_ROUTE}`);
+  const isActive = useOnBrowserPage(href);
+  useEffect(() => announceMenuEntry(), []);
+  return (
+    <a
+      {...hostNavigation.linkProps(`/${PAGE_ROUTE}`)}
+      aria-current={isActive ? "page" : undefined}
+      // The classes of the Tasks and Inbox rows. That sidebar colours the row under the pointer and the open page itself.
+      className="design-sidebar-item flex items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:py-1 text-left font-medium transition-colors"
+    >
+      <span className="relative flex size-4 shrink-0 items-center justify-center">
+        <GlobeIcon size={16} />
+      </span>
+      <span className="min-w-0 flex-1 truncate">Browser</span>
+    </a>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The button in the top bar
 // ---------------------------------------------------------------------------
 
+/** A sidebar needs a moment to appear after a page opens. The button waits this long before it shows. */
+const FALLBACK_WAIT_MS = 1_500;
+
 /**
- * Paperclip has two sidebars. The classic one shows plugin entries; the newer one does not.
- * This button sits in the top bar of every page in both, so the browser is always one click away.
+ * The way to the Browser page when no sidebar shows the entry: on a narrow screen with the sidebar closed,
+ * or in a Paperclip whose sidebar the plugin does not know. While an entry is in a sidebar, this draws nothing.
  */
 export function BrowserToolbarButton() {
   const hostNavigation = useHostNavigation();
   const href = hostNavigation.resolveHref(`/${PAGE_ROUTE}`);
-  const isActive = typeof window !== "undefined" && window.location.pathname === href;
+  const isActive = useOnBrowserPage(href);
+  const entryShown = useSyncExternalStore(subscribeMenuEntry, isMenuEntryShown, isMenuEntryShown);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), FALLBACK_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (entryShown || !waited) return null;
   return (
     <a
       {...hostNavigation.linkProps(`/${PAGE_ROUTE}`)}

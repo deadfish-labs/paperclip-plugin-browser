@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- The Browser entry is now in the left menu of Paperclip's newer sidebar too, under Inbox.
+- The button in the top bar shows only while no sidebar has the entry.
+
 ## 0.1.0
 
 First version: the live view.

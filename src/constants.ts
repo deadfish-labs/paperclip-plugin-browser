@@ -1,6 +1,6 @@
 /** The plugin's id in Paperclip. It is also the key in the plugin's API addresses. */
 export const PLUGIN_ID = "paperclip-plugin-browser";
-export const PLUGIN_VERSION = "0.1.0";
+export const PLUGIN_VERSION = "0.1.1";
 
 /** The page is mounted at `/<company prefix>/browser`. */
 export const PAGE_ROUTE = "browser";
@@ -8,12 +8,14 @@ export const PAGE_ROUTE = "browser";
 export const SLOT_IDS = {
   page: "browser-page",
   sidebar: "browser-sidebar-link",
+  menu: "browser-menu-entry",
   toolbar: "browser-toolbar-button",
 } as const;
 
 export const EXPORT_NAMES = {
   page: "BrowserPage",
   sidebar: "BrowserSidebarLink",
+  menu: "BrowserMenuEntry",
   toolbar: "BrowserToolbarButton",
 } as const;
 

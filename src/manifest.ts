@@ -100,7 +100,15 @@ const manifest: PaperclipPluginManifestV1 = {
         displayName: "Browser",
         exportName: EXPORT_NAMES.sidebar,
       },
-      // Paperclip's newer sidebar does not show plugin entries. A button in the top bar is there in both layouts.
+      // Paperclip's newer sidebar has no place for plugin entries. This slot is on every page and draws nothing itself:
+      // from it the plugin puts its own row into that sidebar, under Inbox.
+      {
+        type: "appShellOverlay",
+        id: SLOT_IDS.menu,
+        displayName: "Browser",
+        exportName: EXPORT_NAMES.menu,
+      },
+      // Shown only while neither sidebar has the entry, so the page stays reachable if Paperclip changes its sidebar.
       {
         type: "globalToolbarButton",
         id: SLOT_IDS.toolbar,

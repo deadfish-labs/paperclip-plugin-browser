@@ -9,8 +9,8 @@ Open **Browser** in Paperclip and you see the page the browser is on. You can cl
 ## What you get
 
 - A **Browser** page per company, at `/<company>/browser`.
-- A **Browser** button in Paperclip's top bar, on every page.
-- A **Browser** entry in the left menu, in Paperclip's classic sidebar. Paperclip's newer sidebar does not show plugin entries, which is why the top-bar button exists.
+- A **Browser** entry in the left menu. In Paperclip's newer sidebar it sits under Inbox. In the classic sidebar it sits with the other plugin entries.
+- A **Browser** button in the top bar, only while no sidebar shows the entry: on a narrow screen with the sidebar closed, for example.
 - One Chromium per company, each with its own profile folder.
 - A settings form: profile folder, page size, picture quality, pictures per second, with or without a window.
 
@@ -63,7 +63,7 @@ Reload any open Paperclip tab afterwards.
 
 ## Use
 
-1. Open **Browser** (top bar, or the left menu in the classic sidebar).
+1. Open **Browser** in the left menu.
 2. Press **Start browser**.
 3. Type an address and press Enter.
 4. Click the picture to work in the page. A blue ring shows that your keyboard now types in the remote browser.
@@ -106,6 +106,7 @@ your browser ── asks "anything new?" ──▶ Paperclip ──▶ plugin wo
 - **The picture.** Chromium sends a JPEG each time the page changes. The worker keeps only the newest one. The page in Paperclip asks the worker "anything new?", and the worker holds that question open until it has a newer picture or a changed tab list. A slow viewer skips pictures, it never falls behind.
 - **Your input.** Clicks, the wheel and keys travel as plugin actions and are replayed in Chromium, in order.
 - **Nobody watching.** When no page has asked for twenty seconds, the worker stops making pictures. The browser keeps running.
+- **The menu entry.** Paperclip's classic sidebar has a place for plugin entries. The newer sidebar of Paperclip 2026.1221.0 has none. There the plugin looks for the Inbox row in the page and puts its own row under it, and puts it back when Paperclip draws the sidebar again. If a later Paperclip builds that sidebar differently and the row is not found, nothing breaks: the button in the top bar shows instead.
 - **Why not a push channel.** Paperclip's plugin kit has one (`ctx.streams`, `usePluginStream`), but Paperclip 2026.1221.0 never switches it on: its address answers 501. When Paperclip does switch it on, the picture can move to it.
 
 ## Security
@@ -172,7 +173,7 @@ Layout:
 | `src/hub.ts` | Holds the newest picture and answers viewers that ask for news |
 | `src/config.ts` | Settings, their limits, and which addresses the address bar accepts |
 | `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
-| `src/ui/` | The page, the menu entry and the top-bar button |
+| `src/ui/` | The page, the menu entry and the top-bar button. `menu.ts` finds the place for the entry in the newer sidebar |
 
 ## Licence
 
