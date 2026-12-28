@@ -1,0 +1,52 @@
+{
+  "name": "paperclip-plugin-browser",
+  "version": "0.1.0",
+  "description": "Paperclip plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "paperclip",
+    "paperclip-plugin",
+    "browser",
+    "playwright",
+    "live-view"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "paperclipPlugin": {
+    "manifest": "./dist/manifest.js",
+    "worker": "./dist/worker.js",
+    "ui": "./dist/ui/"
+  },
+  "scripts": {
+    "build": "node ./esbuild.config.mjs",
+    "dev": "node ./esbuild.config.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepare": "npm run build",
+    "measure": "esbuild scripts/measure.ts --bundle --platform=node --format=esm --external:playwright-core --outfile=dist/measure.js --log-level=warning && node dist/measure.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "@paperclipai/plugin-sdk": "2026.1221.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  }
+}

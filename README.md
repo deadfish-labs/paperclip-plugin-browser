@@ -1,0 +1,175 @@
+# Browser for Paperclip
+
+A [Paperclip](https://paperclip.ing) plugin that runs a real browser on the Paperclip machine and shows it live inside Paperclip.
+
+Open **Browser** in Paperclip and you see the page the browser is on. You can click, type, scroll, open tabs and close them, as if the browser were on your own computer. The browser keeps its profile between starts, so a site you signed in to stays signed in.
+
+**Status: step 1.** The live view works. Tools for agents, and rules for who may use the browser, are not built yet. See [What is not built yet](#what-is-not-built-yet).
+
+## What you get
+
+- A **Browser** page per company, at `/<company>/browser`.
+- A **Browser** button in Paperclip's top bar, on every page.
+- A **Browser** entry in the left menu, in Paperclip's classic sidebar. Paperclip's newer sidebar does not show plugin entries, which is why the top-bar button exists.
+- One Chromium per company, each with its own profile folder.
+- A settings form: profile folder, page size, picture quality, pictures per second, with or without a window.
+
+## Requirements
+
+- Paperclip 2026.1221.0. Other versions are untested.
+- Node 24.11 or newer, the same as Paperclip.
+- The plugin folder on the same machine as the Paperclip server. Paperclip loads local plugins straight from that folder.
+- Chromium and its system packages on that machine (below).
+
+## Install
+
+### 1. Get the plugin and build it
+
+```bash
+git clone <this repository> paperclip-plugin-browser
+cd paperclip-plugin-browser
+npm install
+```
+
+`npm install` also builds the plugin into `dist/`. Keep the folder in place afterwards: Paperclip reads the plugin from it.
+
+### 2. Install Chromium
+
+As the user that runs Paperclip, in the plugin folder:
+
+```bash
+npx playwright-core install chromium
+```
+
+Chromium needs system packages that a plugin cannot install. On Debian 13, as root:
+
+```bash
+apt-get install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation fonts-noto-color-emoji fonts-ipafont-gothic
+```
+
+On another system, `npx playwright-core install-deps chromium` (as root) installs what that system needs.
+
+### 3. Install the plugin in Paperclip
+
+In the web app: **Settings → System plugins**, install a local plugin, and enter the full path of the folder.
+
+Or from a terminal, signed in as an instance admin:
+
+```bash
+npx paperclipai plugin install /full/path/to/paperclip-plugin-browser --local
+```
+
+Reload any open Paperclip tab afterwards.
+
+## Use
+
+1. Open **Browser** (top bar, or the left menu in the classic sidebar).
+2. Press **Start browser**.
+3. Type an address and press Enter.
+4. Click the picture to work in the page. A blue ring shows that your keyboard now types in the remote browser.
+
+Paste works with your normal paste shortcut: the text comes from your own clipboard.
+
+## Settings
+
+**Settings → System plugins → Browser.** Settings are read when the browser starts, so stop and start it after a change.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Profile folder | `~/.paperclip-plugin-browser/profiles` | Where logins are kept. One sub-folder per company. |
+| Run without a window | on | Off gives a normal window, which on a Linux server needs a virtual display. |
+| Page width, page height | 1280 × 800 | The size of the page in the remote browser. |
+| Picture quality | 60 | 10 to 95. Lower is faster and blurrier. |
+| Most pictures per second | 10 | 1 to 30. |
+| Start address | blank page | The page a new browser opens first. |
+| Browser program | Playwright's Chromium | Full path of another Chromium to use. |
+| Chromium's own sandbox | on | Leave it on. |
+
+### With a normal window on a server
+
+Some sign-in pages accept a normal browser window more readily than a browser without one. On a Linux server a window needs a virtual display:
+
+```bash
+apt-get install -y xvfb
+```
+
+Start Paperclip with a display (for example `xvfb-run -a` in front of its start command, or a separate `Xvfb :99` service and `DISPLAY=:99` in Paperclip's environment), then switch **Run without a window** off. This was not tested by the authors.
+
+## How it works
+
+```
+your browser ── asks "anything new?" ──▶ Paperclip ──▶ plugin worker ──▶ Chromium
+     ▲                                                     │   (control over a pipe)
+     └──────────── newest picture, tab list ◀──────────────┘
+```
+
+- **The picture.** Chromium sends a JPEG each time the page changes. The worker keeps only the newest one. The page in Paperclip asks the worker "anything new?", and the worker holds that question open until it has a newer picture or a changed tab list. A slow viewer skips pictures, it never falls behind.
+- **Your input.** Clicks, the wheel and keys travel as plugin actions and are replayed in Chromium, in order.
+- **Nobody watching.** When no page has asked for twenty seconds, the worker stops making pictures. The browser keeps running.
+- **Why not a push channel.** Paperclip's plugin kit has one (`ctx.streams`, `usePluginStream`), but Paperclip 2026.1221.0 never switches it on: its address answers 501. When Paperclip does switch it on, the picture can move to it.
+
+## Security
+
+Read this before you install the plugin on a machine that matters.
+
+- **Whoever can open Paperclip can use the browser, with its logins.** The plugin has no login of its own. It relies on whatever protects your Paperclip.
+- **Pages are rendered on the Paperclip machine.** That machine also holds Paperclip's database and keys. Chromium's own sandbox is what stands between a hostile page and the machine, so the plugin starts Chromium with the sandbox on and warns when you switch it off.
+- **No debugging port.** The worker controls Chromium over a pipe. A debugging port has no password and every program on the machine could use it.
+- **The profile folder holds your logins.** It is created with access for its owner only. Keep it out of backups you share and out of any folder agents can read.
+- **The address bar opens web pages only** (`http` and `https`). Local files and browser-internal pages are refused. A page can still link to anything a normal browser can open.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
+## Measured
+
+On the authors' machine (Apple silicon, no window, 1280 × 800, quality 60). Run `npm run measure` for your own numbers.
+
+| | 10 pictures a second (default) | 30 pictures a second |
+|---|---|---|
+| Pictures a second while a page scrolls | 9.9 | 24.4 |
+| Size of one picture, a busy page | about 150 KB | about 150 KB |
+| Data while scrolling without a break | about 86 MB a minute | about 212 MB a minute |
+| From a click to the next picture, middle value | 31 ms | 30 ms |
+| Memory with three tabs | about 590 MB | |
+
+A still page sends nothing. Inside Paperclip, on the same machine, the page showed 30 to 100 ms from a click to the changed picture. Over the internet, add your connection's delay twice.
+
+## What is not built yet
+
+- **Tools for agents.** Agents cannot use this browser yet.
+- **Who may use it.** Everyone who can open the page can.
+- **Files.** No upload and no download.
+- **Copy out of the remote browser.** Paste into it works; copy from it does not.
+- **Pop-up boxes** (`alert`, `confirm`). They are dismissed without being shown.
+- **Tabs after a restart.** Logins are kept, open tabs are not.
+- **Two people at once.** Both see the same picture and share one pointer.
+- **Phones.** The page works with a mouse and a keyboard. Touch was not tested.
+
+## Development
+
+```bash
+npm install          # also builds
+npm run dev          # rebuild on change
+npm run typecheck
+npm test             # includes tests that drive a real Chromium, skipped when none is installed
+npm run measure      # frame rate, picture size, click delay, memory
+npm run check        # typecheck, tests and build, as CI runs them
+```
+
+After a rebuild, switch the plugin off and on in Paperclip (or restart Paperclip) so the worker loads the new code, and reload the Paperclip tab. A change that asks for a new capability in `src/manifest.ts` needs the plugin to be removed and installed again: Paperclip does not accept new permissions in an upgrade without approval.
+
+Layout:
+
+| File | What it holds |
+|---|---|
+| `src/manifest.ts` | What the plugin tells Paperclip about itself, and the settings form |
+| `src/worker.ts` | The plugin's server half: one browser per company, the actions the page calls |
+| `src/browser/manager.ts` | Chromium: start, stop, tabs, the live picture, replaying input |
+| `src/hub.ts` | Holds the newest picture and answers viewers that ask for news |
+| `src/config.ts` | Settings, their limits, and which addresses the address bar accepts |
+| `src/keys.ts`, `src/geometry.ts` | Keyboard and pointer mapping between your browser and the remote one |
+| `src/ui/` | The page, the menu entry and the top-bar button |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
